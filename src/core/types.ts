@@ -1,0 +1,53 @@
+// The contract between Appano and a connector. A connector is one file: it says what it needs, what it brings, and how
+// to read it. It never sees a secret: it asks the host for a path, the host signs the request (src/host) and only talks
+// to the hosts listed here. Connectors use web standards only (no Node, no DOM), so the same file runs in the desktop
+// app and, later, on a server.
+
+export type Capability = 'releases' | 'reviews' | 'installs' | 'revenue' | 'usage' | 'crashes' | 'posts' | 'site';
+
+/** What the user types in. `secret` fields go to the system keychain, never to the database or a log. */
+export interface Field { key: string; label: string; kind: 'text' | 'file'; secret: boolean; optional?: boolean; help?: string }
+
+/** How the host signs requests. Fields are referred to by key. */
+export type Auth =
+  | { type: 'app-store-connect'; keyId: string; issuerId: string; privateKey: string }
+  | { type: 'google-service-account'; json: string; scopes: string[] }
+  | { type: 'bearer'; token: string }
+  | { type: 'none' };
+
+export type ReleaseState = 'preparing' | 'submitted' | 'in_review' | 'rejected' | 'approved' | 'rolling_out' | 'live' | 'halted' | 'replaced' | 'unknown';
+
+export interface Product { store: string; id: string; name: string; platform: string }
+export interface Release { type: 'release'; store: string; productId: string; version: string; platform: string; state: ReleaseState; raw: string; createdAt?: string; rollout?: number }
+export interface Review { type: 'review'; store: string; productId: string; id: string; rating: number; title?: string; body: string; author?: string; place?: string; version?: string; at: string; reply?: { body: string; at?: string } }
+/** One number for one day. `complete: false` means the store may still change it. */
+export interface Metric { type: 'metric'; store: string; productId: string; day: string; name: string; value: number; dims?: Record<string, string>; complete: boolean }
+export type Row = Release | Review | Metric;
+
+export type Trouble = 'auth' | 'permission' | 'quota' | 'network' | 'missing' | 'schema';
+export class ConnectorError extends Error {
+  trouble: Trouble; retryAfter?: number;
+  constructor(trouble: Trouble, message: string, retryAfter?: number) { super(message); this.name = 'ConnectorError'; this.trouble = trouble; this.retryAfter = retryAfter; }
+}
+
+export interface Reply { status: number; json(): any; text(): string }
+export interface Context {
+  /** GET only: a connector cannot change anything in the user's account. */
+  get(url: string, query?: Record<string, string>): Promise<Reply>;
+  /** A field that is not secret (secret ones throw). */
+  field(key: string): string | undefined;
+  now(): Date;
+}
+
+export interface Check { capability: Capability; ok: boolean; trouble?: Trouble; message?: string }
+
+export interface Connector {
+  id: string; name: string; hosts: string[]; auth: Auth; fields: Field[];
+  /** Steps shown in the connect window, in order. */
+  steps: string[];
+  capabilities: Capability[];
+  /** How often it makes sense to ask, and how far back the source goes. */
+  everyMinutes: number; historyDays: number | null;
+  products(ctx: Context): Promise<Product[]>;
+  read(ctx: Context, capability: Capability, product: Product, since: string): Promise<Row[]>;
+}

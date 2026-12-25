@@ -1,0 +1,13 @@
+{
+  "name": "appano",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "Every app you ship, on one board. Local first, open source.",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "test": "node --test \"tests/*.test.ts\"",
+    "try": "node tools/try.ts"
+  }
+}

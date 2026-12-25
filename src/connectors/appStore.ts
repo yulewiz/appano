@@ -1,0 +1,109 @@
+import { ensure } from '../core/errors.ts';
+import { ConnectorError, type Connector, type Context, type Metric, type Product, type Release, type ReleaseState, type Review } from '../core/types.ts';
+
+const API = 'https://api.appstoreconnect.apple.com';
+
+/** appVersionState (App Store Connect API) → our words. An unknown value stays 'unknown' and keeps its raw name. */
+const STATE: Record<string, ReleaseState> = {
+  PREPARE_FOR_SUBMISSION: 'preparing', DEVELOPER_REJECTED: 'preparing', READY_FOR_REVIEW: 'preparing', WAITING_FOR_EXPORT_COMPLIANCE: 'preparing',
+  WAITING_FOR_REVIEW: 'submitted', IN_REVIEW: 'in_review', REJECTED: 'rejected', METADATA_REJECTED: 'rejected', INVALID_BINARY: 'rejected',
+  ACCEPTED: 'approved', PENDING_DEVELOPER_RELEASE: 'approved', PENDING_APPLE_RELEASE: 'approved', PROCESSING_FOR_DISTRIBUTION: 'approved',
+  READY_FOR_DISTRIBUTION: 'live', REPLACED_WITH_NEW_VERSION: 'replaced',
+};
+/** Phased release: share of users per day (Apple's fixed 7 day plan). */
+const PHASE = [1, 2, 5, 10, 20, 50, 100];
+
+/** Sales report: product types that are first downloads and repeat downloads of an app. Updates and purchases are neither. */
+const FIRST = new Set(['1', '1F', '1T', 'F1', '1E', '1EP', '1EU']), REPEAT = new Set(['3', '3F', '3T', 'F3']);
+
+const get = async (ctx: Context, path: string, query: Record<string, string>, what: string) => ensure(await ctx.get(API + path, query), what).json();
+
+async function releases(ctx: Context, p: Product): Promise<Release[]> {
+  const d = await get(ctx, `/v1/apps/${p.id}/appStoreVersions`, { limit: '50', include: 'appStoreVersionPhasedRelease' }, 'Versions');
+  const phase = new Map((d.included ?? []).map((x: any) => [x.id, x.attributes]));
+  const rows: Release[] = (d.data ?? []).map((v: any) => {
+    const a = v.attributes, ph: any = phase.get(v.relationships?.appStoreVersionPhasedRelease?.data?.id), state = STATE[a.appVersionState] ?? 'unknown';
+    const row: Release = { type: 'release', store: 'app-store', productId: p.id, version: a.versionString, platform: String(a.platform ?? '').toLowerCase(), state, raw: a.appVersionState ?? '', createdAt: a.createdDate };
+    if (state === 'live') {
+      row.rollout = 100;
+      if (ph && (ph.phasedReleaseState === 'ACTIVE' || ph.phasedReleaseState === 'PAUSED')) {
+        row.rollout = PHASE[Math.min(PHASE.length, Math.max(1, ph.currentDayNumber ?? 1)) - 1];
+        row.state = ph.phasedReleaseState === 'PAUSED' ? 'halted' : 'rolling_out';
+      }
+    }
+    return row;
+  });
+  // Apple keeps old versions as "ready for distribution": per platform only the newest one is really in the store.
+  const seen = new Set<string>();
+  for (const r of [...rows].sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''))) {
+    if (r.state !== 'live' && r.state !== 'rolling_out' && r.state !== 'halted') continue;
+    if (seen.has(r.platform)) { r.state = 'replaced'; delete r.rollout; } else seen.add(r.platform);
+  }
+  return rows;
+}
+
+async function reviews(ctx: Context, p: Product, since: string): Promise<Review[]> {
+  const out: Review[] = [];
+  let url: string | undefined = `${API}/v1/apps/${p.id}/customerReviews`, query: Record<string, string> | undefined = { limit: '200', sort: '-createdDate', include: 'response' };
+  while (url) {
+    const d: any = ensure(await ctx.get(url, query), 'Reviews').json(), rep = new Map((d.included ?? []).map((x: any) => [x.id, x.attributes]));
+    for (const r of d.data ?? []) {
+      const a = r.attributes, x: any = rep.get(r.relationships?.response?.data?.id);
+      if (a.createdDate.slice(0, 10) < since) return out;
+      out.push({ type: 'review', store: 'app-store', productId: p.id, id: r.id, rating: a.rating, title: a.title ?? undefined, body: a.body ?? '', author: a.reviewerNickname ?? undefined, place: a.territory ?? undefined, at: a.createdDate, ...(x ? { reply: { body: x.responseBody, at: x.lastModifiedDate } } : {}) });
+    }
+    url = d.links?.next; query = undefined;
+  }
+  return out;
+}
+
+/** One day of the Sales and Trends report (tab separated). Rows of other apps and of in-app purchases are skipped. */
+export function parseSales(tsv: string, appId: string, day: string): Metric[] {
+  const [head, ...lines] = tsv.trim().split('\n').map((l) => l.replace(/\r$/, '').split('\t')), col = (n: string) => head.indexOf(n);
+  const id = col('Apple Identifier'), kind = col('Product Type Identifier'), units = col('Units'), place = col('Country Code');
+  if (id < 0 || kind < 0 || units < 0 || place < 0) throw new ConnectorError('schema', 'Sales report: columns changed');
+  const sum = new Map<string, number>();
+  for (const l of lines) {
+    if (l[id] !== appId) continue;
+    const name = FIRST.has(l[kind]) ? 'installs.first' : REPEAT.has(l[kind]) ? 'installs.repeat' : null, n = Number(l[units]);
+    if (!name || !Number.isFinite(n)) continue;
+    const k = `${name}|${l[place]}`; sum.set(k, (sum.get(k) ?? 0) + n);
+  }
+  return [...sum].map(([k, value]) => { const [name, country] = k.split('|'); return { type: 'metric', store: 'app-store', productId: appId, day, name, value, dims: { country }, complete: true }; });
+}
+
+async function installs(ctx: Context, p: Product, since: string): Promise<Metric[]> {
+  const vendor = ctx.field('vendorNumber');
+  if (!vendor) throw new ConnectorError('missing', 'Downloads: the vendor number is not filled in');
+  const out: Metric[] = [], end = new Date(ctx.now().getTime() - 864e5), from = new Date(Math.max(Date.parse(since), end.getTime() - 364 * 864e5));
+  for (let d = from; d <= end; d = new Date(d.getTime() + 864e5)) {
+    const day = d.toISOString().slice(0, 10);
+    const r = await ctx.get(`${API}/v1/salesReports`, { 'filter[frequency]': 'DAILY', 'filter[reportType]': 'SALES', 'filter[reportSubType]': 'SUMMARY', 'filter[vendorNumber]': vendor, 'filter[reportDate]': day });
+    if (r.status === 404) continue; // no sales that day, or the report is not ready yet
+    out.push(...parseSales(ensure(r, 'Downloads').text(), p.id, day));
+  }
+  return out;
+}
+
+export const appStore: Connector = {
+  id: 'app-store-connect', name: 'App Store Connect', hosts: ['api.appstoreconnect.apple.com'],
+  auth: { type: 'app-store-connect', keyId: 'keyId', issuerId: 'issuerId', privateKey: 'privateKey' },
+  fields: [
+    { key: 'privateKey', label: 'API key file (.p8)', kind: 'file', secret: true },
+    { key: 'keyId', label: 'Key ID', kind: 'text', secret: false },
+    { key: 'issuerId', label: 'Issuer ID', kind: 'text', secret: false },
+    { key: 'vendorNumber', label: 'Vendor number', kind: 'text', secret: false, optional: true, help: 'Only for downloads. App Store Connect, Payments and Financial Reports, top left.' },
+  ],
+  steps: ['In App Store Connect open Users and Access, then Integrations.', 'Create a new API key. For downloads it needs a role that can see sales reports.', 'Drop the .p8 file here and paste the two IDs.', 'For downloads, add your vendor number.'],
+  capabilities: ['releases', 'reviews', 'installs'], everyMinutes: 60, historyDays: 365,
+  async products(ctx) {
+    const d = await get(ctx, '/v1/apps', { limit: '200', 'fields[apps]': 'name,bundleId' }, 'Apps');
+    return (d.data ?? []).map((a: any) => ({ store: 'app-store', id: a.id, name: a.attributes.name, platform: 'ios' }));
+  },
+  async read(ctx, capability, product, since) {
+    if (capability === 'releases') return releases(ctx, product);
+    if (capability === 'reviews') return reviews(ctx, product, since);
+    if (capability === 'installs') return installs(ctx, product, since);
+    throw new ConnectorError('missing', `App Store Connect does not have ${capability}`);
+  },
+};
