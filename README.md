@@ -74,7 +74,7 @@ While the iPhone app is closed, the same TypeScript runs without a page in Apple
 
 ## Who made it
 
-[Ayberk Bağlan](https://github.com/ayberkbgln), together with Claude (Anthropic) and GPT (OpenAI). Appano is not connected to Apple or Google. App Store is a trademark of Apple, Google Play is a trademark of Google.
+[Ayberk Bağlan](https://github.com/ayberkbgln), together with [Claude](https://github.com/claude) (Anthropic) and [GPT](https://github.com/codex) (OpenAI). Appano is not connected to Apple or Google. App Store is a trademark of Apple, Google Play is a trademark of Google.
 
 ## License
 
