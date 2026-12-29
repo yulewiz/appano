@@ -63,8 +63,14 @@ async function installs(ctx: Context, p: Product, since: string): Promise<Metric
   return out;
 }
 
+/** Play has no address for it that only reads, so it comes from the public store page. */
+async function icon(ctx: Context, p: Product): Promise<string | undefined> {
+  const page = ensure(await ctx.get('https://play.google.com/store/apps/details', { id: p.id, hl: 'en' }), 'Icon').text();
+  return /<meta property="og:image" content="(https:\/\/play-lh\.googleusercontent\.com\/[\w-]+)/.exec(page)?.[1].concat('=s256');
+}
+
 export const googlePlay: Connector = {
-  id: 'google-play', name: 'Google Play', hosts: ['androidpublisher.googleapis.com', 'storage.googleapis.com'],
+  id: 'google-play', name: 'Google Play', hosts: ['androidpublisher.googleapis.com', 'storage.googleapis.com'], open: ['play.google.com', 'play-lh.googleusercontent.com'], icon,
   auth: { type: 'google-service-account', json: 'serviceAccount', scopes: ['https://www.googleapis.com/auth/androidpublisher', 'https://www.googleapis.com/auth/devstorage.read_only'] },
   fields: [
     { key: 'serviceAccount', label: 'Service account file (JSON)', kind: 'file', secret: true },

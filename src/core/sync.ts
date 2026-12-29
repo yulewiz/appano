@@ -1,7 +1,8 @@
 // The loop that keeps the board fresh. It asks each source only when its time has come, remembers what went wrong per
 // capability, and waits longer after each failure. One broken permission never stops the rest.
 import { listProducts, listSyncs, saveProduct, saveRows, type Db } from './db.ts';
-import { ConnectorError, type Capability, type Connector, type Context, type Trouble } from './types.ts';
+import { ensure } from './errors.ts';
+import { ConnectorError, type Capability, type Connector, type Context, type Product, type Trouble } from './types.ts';
 
 export interface Live { id: number; connector: Connector; ctx: Context }
 const MIN = 60_000, DAY = 864e5, FIRST_DAYS = 90;
@@ -19,6 +20,18 @@ export async function since(db: Db, store: string, id: string, capability: Capab
   return day ? back(3, new Date(day)) : oldest;
 }
 
+/** Once a day, and only when the store shows another picture. An app without an icon keeps its letter, that is no trouble. */
+async function icon(db: Db, s: Live, p: Product, now: Date, force: boolean): Promise<void> {
+  const [old] = await db.all<{ url: string | null; data: string | null; tried_at: string }>('SELECT url, data, tried_at FROM icons WHERE store = ? AND product_id = ?', p.store, p.id);
+  if (!s.connector.icon || (old && !force && Date.parse(old.tried_at) > now.getTime() - DAY)) return;
+  let url = old?.url ?? null, data = old?.data ?? null;
+  try {
+    const found = await s.connector.icon(s.ctx, p);
+    if (found && (found !== url || !data)) { const x = ensure(await s.ctx.get(found), 'Icon').text(); if (x.startsWith('data:image/')) { url = found; data = x; } }
+  } catch (e) { if (!(e instanceof ConnectorError)) throw e; }
+  await db.run('INSERT OR REPLACE INTO icons(store, product_id, url, data, tried_at) VALUES(?, ?, ?, ?, ?)', p.store, p.id, url, data, now.toISOString());
+}
+
 export interface Report { read: number; trouble: { store: string; capability: string; trouble: Trouble; message: string }[] }
 
 export async function sync(db: Db, live: Live[], now: () => Date, force = false): Promise<Report> {
@@ -26,7 +39,10 @@ export async function sync(db: Db, live: Live[], now: () => Date, force = false)
   for (const s of live) {
     const known = (await listProducts(db)).filter((p) => p.sourceId === s.id), state = await listSyncs(db);
     const due = (store: string, id: string, cap: string) => { const x = state.find((y) => y.store === store && y.productId === id && y.capability === cap); return force || !x || x.nextAt <= now().toISOString(); };
-    if (known.length && !known.some((p) => s.connector.capabilities.some((c) => due(p.store, p.id, c)))) continue;
+    if (known.length && !known.some((p) => s.connector.capabilities.some((c) => due(p.store, p.id, c)))) {
+      for (const p of known) await icon(db, s, p, now(), false);
+      continue;
+    }
     let products = known;
     try { for (const p of await s.connector.products(s.ctx)) await saveProduct(db, s.id, p); products = (await listProducts(db)).filter((p) => p.sourceId === s.id); }
     catch (e) {
@@ -35,6 +51,7 @@ export async function sync(db: Db, live: Live[], now: () => Date, force = false)
       for (const p of known) for (const c of s.connector.capabilities) await mark(db, p.store, p.id, c, now(), e, s.connector);
       continue;
     }
+    for (const p of products) await icon(db, s, p, now(), force);
     for (const p of products) for (const cap of s.connector.capabilities) {
       if (!due(p.store, p.id, cap)) continue;
       try {

@@ -11,7 +11,7 @@ import { api } from './api.ts';
 import { dataFile, keychain, nodeDesk, openDb, type Vault } from './node.ts';
 
 const SRC = fileURLToPath(new URL('../', import.meta.url)), FONT = fileURLToPath(new URL('../../node_modules/@fontsource-variable/overpass/files/', import.meta.url));
-const CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 const read = async (q: IncomingMessage): Promise<any> => { let n = 0; const parts: Buffer[] = []; for await (const b of q) { n += b.length; if (n > 1e6) throw new Error('Too large'); parts.push(b); } return JSON.parse(Buffer.concat(parts).toString() || '{}'); };
 

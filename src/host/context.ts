@@ -20,12 +20,15 @@ export function context(o: HostOptions): Context {
     field: fields(o.connector, o.values),
     async get(url, query): Promise<Reply> {
       const u = new URL(url);
-      if (u.protocol !== 'https:' || !o.connector.hosts.includes(u.hostname) || u.username || u.port) throw new Error(`${o.connector.id} may not talk to ${u.host}`);
+      const own = o.connector.hosts.includes(u.hostname);
+      if (u.protocol !== 'https:' || !(own || o.connector.open?.includes(u.hostname)) || u.username || u.port) throw new Error(`${o.connector.id} may not talk to ${u.host}`);
       for (const [k, v] of Object.entries(query ?? {})) u.searchParams.set(k, v);
-      const headers = await o.sign(o.connector, o.values);
+      const headers = own ? await o.sign(o.connector, o.values) : {};
       let r: Response, body: Uint8Array;
       try { r = await doFetch(u, { headers, redirect: 'manual', signal: AbortSignal.timeout(o.timeoutMs ?? 30_000) }); body = new Uint8Array(await r.arrayBuffer()); }
       catch { throw new ConnectorError('network', `${o.connector.name}: no connection`); }
+      const picture = /^image\/(png|jpeg|webp)\b/.exec(r.headers.get('content-type') ?? '')?.[0];
+      if (picture) return reply(o.connector.name, r.status, body.length > 2e6 ? '' : `data:${picture};base64,${btoa(Array.from(body, (x) => String.fromCharCode(x)).join(''))}`);
       // Sales reports come as a gzip file, not as a content encoding.
       if (body[0] === 0x1f && body[1] === 0x8b) body = new Uint8Array(await new Response(new Blob([body as BlobPart]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
       // Google Play writes its report files in UTF-16.

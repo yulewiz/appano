@@ -31,6 +31,8 @@ pub struct Kind {
     pub id: String,
     name: String,
     hosts: Vec<String>,
+    /// Public hosts. The key is never sent there.
+    open: Vec<String>,
     auth: Auth,
     secrets: Vec<String>,
 }
@@ -109,11 +111,13 @@ fn google_claim(file: &str, scopes: &[String], now: u64) -> Result<String, Troub
     jwt("RS256", json!({ "kid": s("private_key_id") }), json!({ "iss": s("client_email"), "scope": scopes.join(" "), "aud": GOOGLE, "iat": now, "exp": now + 3600 }), &s("private_key"))
 }
 
-fn allowed(kind: &Kind, url: &str) -> Result<Url, Trouble> {
+/// The address, and whether the key goes with it.
+fn allowed(kind: &Kind, url: &str) -> Result<(Url, bool), Trouble> {
     let no = || trouble("schema", format!("{} may not talk to this address", kind.id));
     let u = Url::parse(url).map_err(|_| no())?;
-    let host = u.host_str().is_some_and(|h| kind.hosts.iter().any(|x| x == h));
-    if u.scheme() != "https" || !host || !u.username().is_empty() || u.password().is_some() || u.port().is_some() { Err(no()) } else { Ok(u) }
+    let within = |list: &[String]| u.host_str().is_some_and(|h| list.iter().any(|x| x == h));
+    let own = within(&kind.hosts);
+    if u.scheme() != "https" || !(own || within(&kind.open)) || !u.username().is_empty() || u.password().is_some() || u.port().is_some() { Err(no()) } else { Ok((u, own)) }
 }
 
 /// Sales reports come as a gzip file, Google Play writes its reports in UTF-16.
@@ -233,13 +237,18 @@ impl Door {
             let x = o.0.get(&who).ok_or_else(|| trouble("missing", "This connection is not open"))?;
             (x.kind.clone(), x.values.clone(), x.token.clone())
         };
-        let (u, none) = (allowed(&kind, url)?, |_| trouble("network", format!("{}: no connection", kind.name)));
+        let ((u, own), none) = (allowed(&kind, url)?, |_| trouble("network", format!("{}: no connection", kind.name)));
         let mut q = self.agent.get(u.as_str());
-        if let Some(t) = self.token(who, &kind, &values, kept)? {
+        if own && let Some(t) = self.token(who, &kind, &values, kept)? {
             q = q.header("Authorization", format!("Bearer {t}"));
         }
         let mut r = q.call().map_err(none)?;
         let body = r.body_mut().with_config().limit(LIMIT).read_to_vec().map_err(none)?;
+        let kind_of = r.headers().get("content-type").and_then(|x| x.to_str().ok()).unwrap_or_default().split(';').next().unwrap_or_default();
+        if let "image/png" | "image/jpeg" | "image/webp" = kind_of {
+            let body = if body.len() > 2_000_000 { String::new() } else { format!("data:{kind_of};base64,{}", STANDARD.encode(body)) };
+            return Ok(Reply { status: r.status().as_u16(), body });
+        }
         Ok(Reply { status: r.status().as_u16(), body: text(body).map_err(|_| trouble("schema", format!("{}: the answer could not be read", kind.name)))? })
     }
 }
@@ -266,7 +275,8 @@ mod tests {
         for u in ["https://evil.example/v1", "http://api.appstoreconnect.apple.com/v1", "https://api.appstoreconnect.apple.com:8443/", "https://a@api.appstoreconnect.apple.com/", "https://api.appstoreconnect.apple.com.evil.example/", "file:///etc/hosts", "nonsense"] {
             assert!(allowed(&k, u).is_err(), "{u}");
         }
-        assert!(allowed(&k, "https://api.appstoreconnect.apple.com/v1/apps?limit=1").is_ok());
+        assert!(allowed(&k, "https://api.appstoreconnect.apple.com/v1/apps?limit=1").is_ok_and(|x| x.1));
+        assert!(allowed(&k, "https://itunes.apple.com/lookup?id=1").is_ok_and(|x| !x.1), "a public host never gets the key");
     }
 
     #[test]

@@ -17,10 +17,12 @@
 - What a source does not give is said in words, not shown as zero.
 
 ## Order
-1. Connectors: App Store Connect, Google Play (done: versions, reviews, downloads; both download readers need a live check). Next: Play vitals.
+1. Connectors: App Store Connect, Google Play (done: versions, reviews, downloads, icons; the App Store numbers were checked against App Store Connect on a real account, the Play download reader still needs a live check). Next: Play vitals.
+   - Watch: App Store Connect says it will stop making new Trends reports in 2027. Daily downloads come from those reports (`/v1/salesReports`), so the Analytics Reports API has to take over before that.
+   - Apple cuts a day in Pacific time in the report, its own page shows UTC: single days may differ by a few, the totals agree.
 2. Database and the sync loop (done: last success per capability, waiting after trouble, 90 days on the first visit). Next: backfill up to a year.
 3. Shell (done on the Mac: window, native door with keychain and signing, menu bar icon, notifications). Next: start with the computer, a try on Windows.
-4. Pages: Connections, Today, Versions, Reviews, Downloads (done, in `src/window`). Then the release card, moving a store page to another app, settings.
+4. Pages: Connections, Today, Versions, Reviews, Downloads (done, in `src/window`). Next: the release card, moving a store page to another app, settings.
 5. Mac signing with a distribution certificate and notarization, Windows signing, updates.
 
 Later: revenue (RevenueCat, Stripe), your own numbers (JSON address, SQL), crashes (Sentry), posts, site, viewing from the phone.

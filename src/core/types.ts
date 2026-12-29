@@ -31,6 +31,7 @@ export class ConnectorError extends Error {
   constructor(trouble: Trouble, message: string, retryAfter?: number) { super(message); this.name = 'ConnectorError'; this.trouble = trouble; this.retryAfter = retryAfter; }
 }
 
+/** The text of a picture is a data: address, ready to be shown. */
 export interface Reply { status: number; json(): any; text(): string }
 export interface Context {
   /** GET only: a connector cannot change anything in the user's account. */
@@ -44,6 +45,8 @@ export interface Check { capability: Capability; ok: boolean; trouble?: Trouble;
 
 export interface Connector {
   id: string; name: string; hosts: string[]; auth: Auth; fields: Field[];
+  /** Public hosts, for example the store page. They are asked without the key: the host never sends it there. */
+  open?: string[];
   /** Steps shown in the connect window, in order. */
   steps: string[];
   capabilities: Capability[];
@@ -51,4 +54,6 @@ export interface Connector {
   everyMinutes: number; historyDays: number | null;
   products(ctx: Context): Promise<Product[]>;
   read(ctx: Context, capability: Capability, product: Product, since: string): Promise<Row[]>;
+  /** Address of the app's icon in the store, about 256 pixels. */
+  icon?(ctx: Context, product: Product): Promise<string | undefined>;
 }

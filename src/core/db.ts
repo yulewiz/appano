@@ -17,6 +17,8 @@ CREATE TABLE release_steps(store TEXT, product_id TEXT, platform TEXT, version T
 CREATE TABLE reviews(store TEXT, product_id TEXT, id TEXT, rating INTEGER NOT NULL, title TEXT, body TEXT NOT NULL, author TEXT, place TEXT, version TEXT, at TEXT NOT NULL, reply TEXT, reply_at TEXT, seen_at TEXT NOT NULL, PRIMARY KEY(store, product_id, id));
 CREATE TABLE metrics(store TEXT, product_id TEXT, day TEXT, name TEXT, dims TEXT, value REAL NOT NULL, complete INTEGER NOT NULL, PRIMARY KEY(store, product_id, day, name, dims));
 CREATE TABLE syncs(store TEXT, product_id TEXT, capability TEXT, tried_at TEXT NOT NULL, ok_at TEXT, trouble TEXT, message TEXT, next_at TEXT NOT NULL, fails INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(store, product_id, capability));
+`, `
+CREATE TABLE icons(store TEXT, product_id TEXT, url TEXT, data TEXT, tried_at TEXT NOT NULL, PRIMARY KEY(store, product_id));
 `];
 
 export async function migrate(db: Db): Promise<void> {
@@ -46,7 +48,7 @@ export async function addSource(db: Db, connector: string, fields: Record<string
 
 export async function removeSource(db: Db, id: number): Promise<void> {
   const own = (await listProducts(db)).filter((x) => x.sourceId === id), out: Statement[] = [];
-  for (const p of own) for (const t of ['releases', 'release_steps', 'reviews', 'metrics', 'syncs']) out.push([`DELETE FROM ${t} WHERE store = ? AND product_id = ?`, p.store, p.id]);
+  for (const p of own) for (const t of ['releases', 'release_steps', 'reviews', 'metrics', 'syncs', 'icons']) out.push([`DELETE FROM ${t} WHERE store = ? AND product_id = ?`, p.store, p.id]);
   await db.batch([...out, ['DELETE FROM products WHERE source_id = ?', id], ['DELETE FROM sources WHERE id = ?', id], ['DELETE FROM apps WHERE id NOT IN (SELECT app_id FROM products)']]);
 }
 

@@ -3,7 +3,7 @@
 import { news } from '../core/news.ts';
 import { ConnectorError, type Field } from '../core/types.ts';
 import type { Ask } from '../desk/api.ts';
-import { byVersion, countries, dayOf, days, downloads, freshness, IN_STORE, inStore, lines, onTheWay, releaseDays, reviews, shift, sum, tasks, type Board, type Series, type VersionLine } from '../core/views.ts';
+import { byVersion, countries, iconOf, dayOf, days, downloads, freshness, IN_STORE, inStore, lines, onTheWay, releaseDays, reviews, shift, sum, tasks, type Board, type Series, type VersionLine } from '../core/views.ts';
 import { draw, type ChartInput } from './chart.ts';
 import { LANGS, MENU, speaker, type Key, type Lang } from './text.ts';
 
@@ -39,7 +39,9 @@ let ask: Ask = async (path, body) => {
 const why = (e: unknown): string => { if (!(e instanceof ConnectorError)) return t('error'); const x = conn(e.message); if (lang === 'en' || x !== e.message) return x; const w = trouble(e.trouble); return `${w[0].toLocaleUpperCase(lang)}${w.slice(1)}.`; };
 let notify: ((title: string, body: string) => void) | null = null;
 const toast = (s: string) => { const x = el('toast'); x.textContent = s; x.style.visibility = 'visible'; setTimeout(() => (x.style.visibility = 'hidden'), 3500); };
-const tile = (name: string) => `<div class="tile" aria-hidden="true">${esc([...name][0]?.toLocaleUpperCase(lang))}</div>`;
+/** The app's own icon, or its first letter until a store gives one. */
+const face = (id: number): string => { const i = iconOf(data, id); return i ? `<img src="${esc(i)}" alt="">` : esc([...appName(id)][0]?.toLocaleUpperCase(lang)); };
+const tile = (id: number) => `<div class="tile" aria-hidden="true">${face(id)}</div>`;
 const appName = (id: number) => data.apps.find((a) => a.id === id)?.name ?? '';
 const trouble = (x: string) => t(`e${x[0].toUpperCase()}${x.slice(1)}` as Key);
 const TONE: Record<string, [string, string]> = { preparing: ['--grey', 'wait'], submitted: ['--a', 'wait'], in_review: ['--a', 'wait'], rejected: ['--bad', 'no'], approved: ['--good', 'wait'], live: ['--good', ''], rolling_out: ['--good', 'wait'], halted: ['--bad', 'no'], replaced: ['--grey', ''], unknown: ['--grey', 'wait'] };
@@ -64,40 +66,42 @@ function chart(id: string, s: Series[], before?: (number | null)[]): string {
 <div class="chart" id="${id}"><svg role="img" aria-label="${t('total')}"></svg><div class="tip"></div></div>${s.some((x) => x.values.at(-1) === null) ? `<p class="note">${t('chartNote')}</p>` : ''}`;
 }
 const mini = (v: number[]) => { const m = Math.max(1, ...v); return `<svg width="${v.length * 8}" height="34" aria-hidden="true">${v.map((x, i) => `<rect x="${i * 8}" y="${34 - (x / m) * 32}" width="6" height="${(x / m) * 32}" rx="1.5" fill="var(--${i > v.length - 8 ? 'a' : 'grey'})"/>`).join('')}</svg>`; };
+/** Why there is no chart: a field is missing, or the stores have simply not given a day yet. */
+const whyEmpty = () => t(data.syncs.some((y) => y.capability === 'installs') && !data.syncs.some((y) => y.capability === 'installs' && y.trouble === 'missing') ? 'noDownloadsYet' : 'noDownloadsNote');
 const empty = (b: string, p: string) => `<div class="empty">${icon(ICON.connections, 34)}<b>${b}</b><p>${p}</p><button class="btn" data-page="connections">${t('connections')}</button></div>`;
 const seg = () => `<div class="seg" role="group">${[7, 30, 90].map((n) => `<button data-span="${n}" aria-pressed="${see.span === n}">${t('days', { n })}</button>`).join('')}</div>`;
 
 const PAGE: Record<Page, () => { body: string; tools?: string }> = {
   today() {
-    const list = tasks(data, see.app).map((x) => {
-      if (x.kind === 'reviews') return [x.app.name, t('tReviews', { a: x.app.name, n: x.count }), t('worst', { n: x.worst }), `<button class="btn soft" data-page="reviews" data-pick="${x.app.id}">${t('see')}</button>`];
-      if (x.kind === 'connection') return [appName(x.product.appId), t('tConn', { s: `${storeName(x.product.store)}, ${t(`${x.sync.capability}_` as Key)}` }), trouble(x.sync.trouble!), `<button class="btn soft" data-page="connections">${t('see')}</button>`];
+    const list = tasks(data, see.app).map((x): [number, string, string, string] => {
+      if (x.kind === 'reviews') return [x.app.id, t('tReviews', { a: x.app.name, n: x.count }), t('worst', { n: x.worst }), `<button class="btn soft" data-page="reviews" data-pick="${x.app.id}">${t('see')}</button>`];
+      if (x.kind === 'connection') return [x.product.appId, t('tConn', { s: `${storeName(x.product.store)}, ${t(`${x.sync.capability}_` as Key)}` }), trouble(x.sync.trouble!), `<button class="btn soft" data-page="connections">${t('see')}</button>`];
       const s = storeName(x.line.product.store), k = { rejected: 'tRejected', approved: 'tApproved', halted: 'tHalted' }[x.kind] as Key;
-      return [x.line.app.name, `${t(k, { a: x.line.app.name, v: x.line.release.version })}, ${s}`, t(`${x.kind}Note` as Key, { s }), `<a class="btn soft" target="_blank" rel="noreferrer" href="${HOME[x.line.product.store] ?? '#'}">${t('open')}</a>`];
+      return [x.line.app.id, `${t(k, { a: x.line.app.name, v: x.line.release.version })}, ${s}`, t(`${x.kind}Note` as Key, { s }), `<a class="btn soft" target="_blank" rel="noreferrer" href="${HOME[x.line.product.store] ?? '#'}">${t('open')}</a>`];
     });
     const all = lines(data, null), rows = data.apps.filter((a) => see.app === null || a.id === see.app).map((a) => {
       const way = onTheWay(all.filter((l) => l.app.id === a.id)), w = whole(a.id, 7), two = whole(a.id, 14);
-      return `<tr data-app="${a.id}"><td><div class="who">${tile(a.name)}<div><b>${esc(a.name)}</b><small>${data.products.filter((p) => p.appId === a.id).map((p) => storeName(p.store)).join(', ')}</small></div></div></td>
+      return `<tr data-app="${a.id}"><td><div class="who">${tile(a.id)}<div><b>${esc(a.name)}</b><small>${data.products.filter((p) => p.appId === a.id).map((p) => storeName(p.store)).join(', ')}</small></div></div></td>
 <td>${way.length ? way.map((l) => `${state(l.release.state)}<small>${esc(l.release.version)}, ${storeName(l.product.store)}</small>`).join('') : `<span class="note">${t('noWay')}</span>`}</td><td class="n">${w ? `<b>${num(total(w.now))}</b><small>${date(w.last)}</small>` : `<span class="note">${t('notGiven')}</span>`}</td><td class="wide">${two ? mini(two.now[0].days.map((_, i) => sum(two.now.map((s) => s.values[i])))) : ''}</td></tr>`;
     });
     const s = series();
     return { tools: s.length ? seg() : '', body: `<h2>${t('waiting')}</h2>${list.length ? `<ul class="rows">${list.map(([a, b, p, k]) => `<li>${tile(a)}<div><b>${esc(b)}</b><p>${esc(p)}</p></div>${k}</li>`).join('')}</ul>` : `<p class="note">${t('nothing')}</p>`}
 <h2>${see.app === null ? t('apps', { n: data.apps.length }) : esc(appName(see.app))}</h2><div class="scroll"><table><thead><tr><th>${t('app')}</th><th>${t('onWay')}</th><th class="n">${t('last7')}</th><th class="wide">${t('last14')}</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>
-<h2>${t('downloads')}</h2>${s.length ? chart('c1', s) : empty(t('noDownloads'), t('noDownloadsNote'))}` };
+<h2>${t('downloads')}</h2>${s.length ? chart('c1', s) : empty(t('noDownloads'), whyEmpty())}` };
   },
   versions() {
     const all = lines(data, see.app), way = onTheWay(all), STEPS = ['preparing', 'submitted', 'in_review', 'approved', 'live'] as const;
-    const row = (l: VersionLine) => { const s = l.release.state, at = s === 'rejected' ? 2 : STEPS.indexOf(s as any); return `<li style="align-items:start">${tile(l.app.name)}<div><b>${esc(l.app.name)} ${esc(l.release.version)}, ${storeName(l.product.store)}</b><p>${l.since ? t('sinceFor', { s: t(s as Key), t: say.span(Date.parse(data.now) - Date.parse(l.since)) }) : t(s as Key)}</p>
+    const row = (l: VersionLine) => { const s = l.release.state, at = s === 'rejected' ? 2 : STEPS.indexOf(s as any); return `<li style="align-items:start">${tile(l.app.id)}<div><b>${esc(l.app.name)} ${esc(l.release.version)}, ${storeName(l.product.store)}</b><p>${l.since ? t('sinceFor', { s: t(s as Key), t: say.span(Date.parse(data.now) - Date.parse(l.since)) }) : t(s as Key)}</p>
 <ol class="steps" style="--c:var(${TONE[s][0]})">${STEPS.map((x, i) => `<li class="${i < at ? 'past' : i === at ? 'now' : ''}">${t(i === at ? (s as Key) : x)}</li>`).join('')}</ol></div><a class="btn soft" target="_blank" rel="noreferrer" href="${HOME[l.product.store] ?? '#'}">${t('open')}</a></li>`; };
     const share = (l: VersionLine) => (l.release.rollout === undefined || l.release.rollout === null ? `<span class="note">${t('playShare')}</span>` : `<div class="share"><div><i style="width:${l.release.rollout}%"></i></div><span>${l.release.rollout >= 100 ? t('wholeNote') : t('shareNote', { n: l.release.rollout })}</span></div>`);
     const old = all.filter((l) => !way.includes(l) && !IN_STORE.includes(l.release.state)).sort((a, b) => (b.release.createdAt ?? '').localeCompare(a.release.createdAt ?? '') || byVersion(b.release.version, a.release.version));
     return { body: `<h2>${t('onWay')}</h2>${way.length ? `<ul class="rows">${way.map(row).join('')}</ul>` : `<p class="note">${t('noVersions')}</p>`}
-<h2>${t('inStore')}</h2><div class="scroll"><table><thead><tr><th>${t('app')}</th><th>${t('store')}</th><th class="n">${t('version')}</th><th>${t('share')}</th></tr></thead><tbody>${inStore(all).map((l) => `<tr><td><div class="who">${tile(l.app.name)}<b>${esc(l.app.name)}</b></div></td><td>${storeName(l.product.store)}</td><td class="n"><b>${esc(l.release.version)}</b></td><td>${share(l)}</td></tr>`).join('')}</tbody></table></div>
+<h2>${t('inStore')}</h2><div class="scroll"><table><thead><tr><th>${t('app')}</th><th>${t('store')}</th><th class="n">${t('version')}</th><th>${t('share')}</th></tr></thead><tbody>${inStore(all).map((l) => `<tr><td><div class="who">${tile(l.app.id)}<b>${esc(l.app.name)}</b></div></td><td>${storeName(l.product.store)}</td><td class="n"><b>${esc(l.release.version)}</b></td><td>${share(l)}</td></tr>`).join('')}</tbody></table></div>
 ${old.length ? `<h2>${t('history')}</h2><div class="scroll"><table><thead><tr><th>${t('version')}</th><th>${t('store')}</th><th>${t('created')}</th><th></th></tr></thead><tbody>${old.map((l) => `<tr><td><b>${esc(l.app.name)} ${esc(l.release.version)}</b></td><td>${storeName(l.product.store)}</td><td>${l.release.createdAt ? date(l.release.createdAt.slice(0, 10)) : ''}</td><td>${state(l.release.state)}</td></tr>`).join('')}</tbody></table></div>` : ''}` };
   },
   downloads() {
     const stores = downloads(data, see.app, [lastDay()]).map((s) => s.store);
-    if (!stores.length) return { body: empty(t('noDownloads'), t('noDownloadsNote')) };
+    if (!stores.length) return { body: empty(t('noDownloads'), whyEmpty()) };
     if (see.store && !stores.includes(see.store)) see.store = '';
     const span = days(lastDay(), see.span), all = countries(data, see.app, days(lastDay(), 90)), s = series(), w = whole(see.app, see.span), before = w && known(w.before) ? total(w.before) : null, daily = w ? w.now[0].days.map((_, i) => sum(w.now.map((x) => x.values[i]))) : [];
     const old = see.previous ? series(see.span, see.app, see.span) : [], list = countries({ ...data, metrics: data.metrics.filter((m) => !see.store || m.store === see.store) }, see.app, span), rest = sum(list.slice(10).map((x) => x.value)), most = Math.max(1, ...list.map((x) => x.value), rest), whole_ = sum(list.map((x) => x.value));
@@ -125,7 +129,7 @@ function render(): void {
   charts = [];
   if (see.app !== null && !data.apps.some((a) => a.id === see.app)) see.app = null;
   const page = data.sources.length ? see.page : 'connections', waiting = { reviews: reviews(data, see.app).filter((r) => !r.reply).length, versions: tasks(data, see.app).filter((x) => 'line' in x).length } as Partial<Record<Page, number>>, f = freshness(data, see.app), { body, tools } = PAGE[page]();
-  el('rail').innerHTML = `<button class="tile all" data-pick="" aria-pressed="${see.app === null}" aria-label="${t('all')}" title="${t('all')}">${icon(ICON.all, 24)}</button>${data.apps.map((a) => `<button class="tile" data-pick="${a.id}" aria-pressed="${see.app === a.id}" aria-label="${esc(a.name)}" title="${esc(a.name)}">${esc([...a.name][0]?.toLocaleUpperCase(lang))}</button>`).join('')}`;
+  el('rail').innerHTML = `<button class="tile all" data-pick="" aria-pressed="${see.app === null}" aria-label="${t('all')}" title="${t('all')}">${icon(ICON.all, 24)}</button>${data.apps.map((a) => `<button class="tile" data-pick="${a.id}" aria-pressed="${see.app === a.id}" aria-label="${esc(a.name)}" title="${esc(a.name)}">${face(a.id)}</button>`).join('')}`;
   const link = (p: Page) => `<a href="#${p}" ${p === page ? 'aria-current="page"' : ''}>${icon(ICON[p], 22)}<span>${t(p)}</span>${waiting[p] ? `<em>${waiting[p]}</em>` : ''}</a>`;
   el('nav').innerHTML = `<header><b>${see.app === null ? t('all') : esc(appName(see.app))}</b><span>${see.app === null ? t('apps', { n: data.apps.length }) : ''}</span></header>${data.sources.length ? PAGES.map(link).join('') : ''}<div class="low">${link('connections')}</div>`;
   el('main').innerHTML = `<div><div class="head"><div class="sign">${icon(ICON[page], 30)}</div><h1>${data.sources.length ? t(page) : t('firstTitle')}</h1>${tools ?? ''}</div>

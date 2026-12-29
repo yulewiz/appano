@@ -73,24 +73,35 @@ export function parseSales(tsv: string, appId: string, day: string): Metric[] {
   return [...sum].map(([k, value]) => { const [name, country] = k.split('|'); return { type: 'metric', store: 'app-store', productId: appId, day, name, value, dims: { country }, complete: true }; });
 }
 
+/** The icon people see in the store. Before the first release: the one of the newest build. */
+async function icon(ctx: Context, p: Product): Promise<string | undefined> {
+  const live = ensure(await ctx.get('https://itunes.apple.com/lookup', { id: p.id }), 'Icon').json().results?.[0]?.artworkUrl512;
+  if (live) return String(live).replace(/\/512x512bb\.\w+$/, '/256x256bb.png');
+  const d = await get(ctx, '/v1/builds', { 'filter[app]': p.id, sort: '-uploadedDate', limit: '1', 'fields[builds]': 'iconAssetToken' }, 'Icon');
+  return d.data?.[0]?.attributes?.iconAssetToken?.templateUrl?.replace('{w}', '256').replace('{h}', '256').replace('{f}', 'png');
+}
+
 async function installs(ctx: Context, p: Product, since: string): Promise<Metric[]> {
   const vendor = ctx.field('vendorNumber');
   if (!vendor) throw new ConnectorError('missing', 'Downloads: the vendor number is not filled in');
-  const out: Metric[] = [], end = new Date(ctx.now().getTime() - 864e5), from = new Date(Math.max(Date.parse(since), end.getTime() - 364 * 864e5));
-  for (let d = from; d <= end; d = new Date(d.getTime() + 864e5)) {
+  const end = new Date(ctx.now().getTime() - 864e5), from = new Date(Math.max(Date.parse(since), end.getTime() - 364 * 864e5)), days: Date[] = [], out: Metric[][] = [];
+  for (let d = from; d <= end; d = new Date(d.getTime() + 864e5)) days.push(d);
+  // One file per day: a few at a time, or the first visit takes minutes.
+  const one = async (d: Date): Promise<Metric[]> => {
     const day = d.toISOString().slice(0, 10);
     const r = await ctx.get(`${API}/v1/salesReports`, { 'filter[frequency]': 'DAILY', 'filter[reportType]': 'SALES', 'filter[reportSubType]': 'SUMMARY', 'filter[vendorNumber]': vendor, 'filter[reportDate]': day });
     // 404 means "nothing sold" or "not ready yet". A report is ready within a few days, so an older 404 is a real zero.
     const late = r.status === 404 && end.getTime() - d.getTime() < 3 * 864e5;
-    if (late) continue;
+    if (late) return [];
     const rows = r.status === 404 ? [] : parseSales(ensure(r, 'Downloads').text(), p.id, day);
-    out.push(...(rows.length ? rows : [{ type: 'metric', store: 'app-store', productId: p.id, day, name: 'installs.first', value: 0, complete: true } as Metric]));
-  }
-  return out;
+    return rows.length ? rows : [{ type: 'metric', store: 'app-store', productId: p.id, day, name: 'installs.first', value: 0, complete: true }];
+  };
+  for (let i = 0; i < days.length; i += 6) out.push(...(await Promise.all(days.slice(i, i + 6).map(one))));
+  return out.flat();
 }
 
 export const appStore: Connector = {
-  id: 'app-store-connect', name: 'App Store Connect', hosts: ['api.appstoreconnect.apple.com'],
+  id: 'app-store-connect', name: 'App Store Connect', hosts: ['api.appstoreconnect.apple.com'], open: ['itunes.apple.com', ...[1, 2, 3, 4, 5].map((n) => `is${n}-ssl.mzstatic.com`)], icon,
   auth: { type: 'app-store-connect', keyId: 'keyId', issuerId: 'issuerId', privateKey: 'privateKey' },
   fields: [
     { key: 'privateKey', label: 'API key file (.p8)', kind: 'file', secret: true },

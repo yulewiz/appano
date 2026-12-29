@@ -2,9 +2,11 @@
 import type { AppRow, ProductRow, ReleaseRow, StepRow, SyncRow } from './db.ts';
 import type { Metric, ReleaseState, Review } from './types.ts';
 
-export interface Board { now: string; apps: AppRow[]; sources: { id: number; connector: string }[]; products: ProductRow[]; releases: ReleaseRow[]; steps: StepRow[]; reviews: Review[]; metrics: Metric[]; syncs: SyncRow[] }
+export interface Board { now: string; apps: AppRow[]; sources: { id: number; connector: string }[]; products: (ProductRow & { icon?: string })[]; releases: ReleaseRow[]; steps: StepRow[]; reviews: Review[]; metrics: Metric[]; syncs: SyncRow[] }
 
 const DAY = 864e5;
+/** The picture of an app: the App Store's one if there are two. */
+export const iconOf = (b: Pick<Board, 'products'>, appId: number): string | undefined => b.products.filter((p) => p.appId === appId && p.icon).sort((x, y) => x.store.localeCompare(y.store))[0]?.icon;
 export const dayOf = (d: Date): string => d.toISOString().slice(0, 10);
 export const shift = (day: string, n: number): string => dayOf(new Date(Date.parse(day) + n * DAY));
 export const days = (last: string, n: number): string[] => Array.from({ length: n }, (_, i) => shift(last, i - n + 1));

@@ -10,7 +10,7 @@ const ROOT = fileURLToPath(new URL('../', import.meta.url)), OUT = join(ROOT, 'd
 /** Only what a web page can run: no Node file gets in. */
 export const FILES = ['core', 'connectors', 'window'].flatMap((d) => readdirSync(join(ROOT, 'src', d)).filter((f) => f.endsWith('.ts')).map((f) => `${d}/${f}`)).concat('host/context.ts', 'desk/api.ts', 'desk/shell.ts');
 export const plain = (ts: string): string => stripTypeScriptTypes(ts).replace(/((?:from|import)\s*\(?\s*')(\.[^']+)\.ts'/g, "$1$2.js'");
-export const list = (): string => `${JSON.stringify(CONNECTORS.map(({ id, name, hosts, auth, fields }) => ({ id, name, hosts, auth, secrets: fields.filter((f) => f.secret).map((f) => f.key) })), null, 2)}\n`;
+export const list = (): string => `${JSON.stringify(CONNECTORS.map(({ id, name, hosts, open = [], auth, fields }) => ({ id, name, hosts, open, auth, secrets: fields.filter((f) => f.secret).map((f) => f.key) })), null, 2)}\n`;
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   rmSync(OUT, { recursive: true, force: true });

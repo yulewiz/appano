@@ -47,9 +47,9 @@ export async function live(desk: Desk): Promise<Live[]> {
 }
 
 export async function board(db: Db, now: Date): Promise<Board> {
-  const from = new Date(now.getTime() - 200 * 864e5).toISOString().slice(0, 10);
+  const from = new Date(now.getTime() - 200 * 864e5).toISOString().slice(0, 10), icons = new Map((await db.all<any>('SELECT store, product_id, data FROM icons WHERE data IS NOT NULL')).map((x) => [`${x.store}\n${x.product_id}`, x.data as string]));
   return {
-    now: now.toISOString(), apps: await db.all('SELECT id, name FROM apps ORDER BY id'), sources: (await listSources(db)).map(({ id, connector }) => ({ id, connector })), products: await listProducts(db),
+    now: now.toISOString(), apps: await db.all('SELECT id, name FROM apps ORDER BY id'), sources: (await listSources(db)).map(({ id, connector }) => ({ id, connector })), products: (await listProducts(db)).map((p) => ({ ...p, icon: icons.get(`${p.store}\n${p.id}`) })),
     releases: await db.all("SELECT 'release' type, store, product_id productId, platform, version, state, raw, created_at createdAt, rollout, seen_at seenAt FROM releases"),
     steps: await db.all('SELECT store, product_id productId, platform, version, state, at FROM release_steps'),
     reviews: (await db.all<any>('SELECT * FROM reviews')).map((r) => ({ type: 'review', store: r.store, productId: r.product_id, id: r.id, rating: r.rating, title: r.title, body: r.body, author: r.author, place: r.place, version: r.version, at: r.at, ...(r.reply ? { reply: { body: r.reply, at: r.reply_at } } : {}) })),
