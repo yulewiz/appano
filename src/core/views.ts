@@ -40,7 +40,7 @@ export const onTheWay = (all: VersionLine[]): VersionLine[] => all.filter((l) =>
   && !all.some((o) => o.product === l.product && o.release.platform === l.release.platform && IN_STORE.includes(o.release.state) && byVersion(o.release.version, l.release.version) >= 0));
 export const inStore = (all: VersionLine[]): VersionLine[] => all.filter((l) => IN_STORE.includes(l.release.state));
 
-export type Task = { kind: 'rejected' | 'approved' | 'halted'; line: VersionLine } | { kind: 'reviews'; app: AppRow; count: number; worst: number } | { kind: 'connection'; product: ProductRow; sync: SyncRow };
+export type Task = { kind: 'rejected' | 'approved' | 'halted'; line: VersionLine } | { kind: 'reviews'; app: AppRow; count: number; worst: number } | { kind: 'connection'; product: ProductRow; sync: SyncRow; whole: boolean };
 
 /** Things that wait for the user, most urgent first. A missing optional field is not a task, the page itself says so. */
 export function tasks(b: Board, appId: number | null): Task[] {
@@ -50,9 +50,15 @@ export function tasks(b: Board, appId: number | null): Task[] {
     const open = reviews(b, app.id).filter((r) => !r.reply);
     if ((appId === null || app.id === appId) && open.length) out.push({ kind: 'reviews', app, count: open.length, worst: Math.min(...open.map((r) => r.rating)) });
   }
+  const told = new Set<string>();
   for (const s of b.syncs) {
     const product = b.products.find((p) => p.store === s.store && p.id === s.productId);
-    if (product && (appId === null || product.appId === appId) && s.trouble && s.trouble !== 'missing' && s.trouble !== 'network' && s.trouble !== 'quota') out.push({ kind: 'connection', product, sync: s });
+    if (product && (appId === null || product.appId === appId) && s.trouble && s.trouble !== 'missing' && s.trouble !== 'network' && s.trouble !== 'quota') {
+      // A refused key stops everything it opens: that is one thing to do, not one for each app and each kind of number.
+      const whole = s.trouble === 'auth', id = `${product.sourceId}|${whole ? '' : s.capability}|${s.trouble}`;
+      if (!told.has(id)) out.push({ kind: 'connection', product, sync: s, whole });
+      told.add(id);
+    }
   }
   return out;
 }
@@ -106,9 +112,9 @@ export function countries(b: Board, appId: number | null, span: string[]): { cou
   return [...by].map(([country, value]) => ({ country, value })).filter((x) => x.value > 0).sort((x, y) => y.value - x.value);
 }
 
-/** When was this page's data last really read. The oldest success counts. */
-export function freshness(b: Board, appId: number | null): { oldest: string | null; broken: SyncRow[] } {
+/** When was this page's data last really read. The oldest success counts. `broken`: how many connections need a look. */
+export function freshness(b: Board, appId: number | null): { oldest: string | null; broken: number } {
   const own = b.syncs.filter((s) => b.products.some((p) => p.store === s.store && p.id === s.productId && (appId === null || p.appId === appId)));
   const ok = own.map((s) => s.okAt).filter((x): x is string => !!x).sort();
-  return { oldest: ok[0] ?? null, broken: own.filter((s) => s.trouble && s.trouble !== 'missing') };
+  return { oldest: ok[0] ?? null, broken: new Set(own.filter((s) => s.trouble && s.trouble !== 'missing').map((s) => b.products.find((p) => p.store === s.store && p.id === s.productId)!.sourceId)).size };
 }

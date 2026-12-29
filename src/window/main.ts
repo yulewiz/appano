@@ -107,7 +107,7 @@ const PAGE: Record<Page, () => { body: string; tools?: string }> = {
   today() {
     const list = tasks(data, see.app).map((x): [number, string, string, string] => {
       if (x.kind === 'reviews') return [x.app.id, t('tReviews', { a: x.app.name, n: x.count }), t('worst', { n: x.worst }), `<button class="btn soft" data-page="reviews" data-pick="${x.app.id}">${t('see')}</button>`];
-      if (x.kind === 'connection') return [x.product.appId, t('tConn', { s: `${storeName(x.product.store)}, ${t(`${x.sync.capability}_` as Key)}` }), trouble(x.sync.trouble!), `<button class="btn soft" data-page="connections">${t('see')}</button>`];
+      if (x.kind === 'connection') return [0, t('tConn', { s: x.whole ? storeName(x.product.store) : `${storeName(x.product.store)}, ${t(`${x.sync.capability}_` as Key)}` }), trouble(x.sync.trouble!), `<button class="btn soft" data-page="connections">${t('see')}</button>`];
       const s = storeName(x.line.product.store), k = { rejected: 'tRejected', approved: 'tApproved', halted: 'tHalted' }[x.kind] as Key;
       return [x.line.app.id, `${t(k, { a: x.line.app.name, v: x.line.release.version })}, ${s}`, t(`${x.kind}Note` as Key, { s: deskName(x.line.product.store) }), `<a class="btn soft" target="_blank" rel="noreferrer" href="${HOME[x.line.product.store] ?? '#'}">${t('open')}</a>`];
     });
@@ -117,7 +117,7 @@ const PAGE: Record<Page, () => { body: string; tools?: string }> = {
 <td>${way.length ? way.map((l) => `<div class="way">${state(l.release.state)}<small>${esc(l.release.version)}, ${storeName(l.product.store)}</small></div>`).join('') : `<span class="note">${t('noWay')}</span>`}</td><td class="n">${w ? `<b>${num(w.total)}</b><small>${range(w.days[0]!, w.days.at(-1)!)}</small>` : `<span class="note">${t('notGiven')}</span>`}</td><td class="wide">${two ? mini(two.days.map((_, i) => sum(two.now.map((s) => s.values[i])))) : ''}</td></tr>`;
     });
     const s = series();
-    return { tools: s.length ? seg() : '', body: `${away()}<h2>${t('waiting')}</h2>${list.length ? `<ul class="rows">${list.map(([a, b, p, k]) => `<li>${tile(a)}<div><b>${esc(b)}</b><p>${esc(p)}</p></div>${k}</li>`).join('')}</ul>` : `<p class="note">${t('nothing')}</p>`}
+    return { tools: s.length ? seg() : '', body: `${away()}<h2>${t('waiting')}</h2>${list.length ? `<ul class="rows">${list.map(([a, b, p, k]) => `<li>${a ? tile(a) : `<div class="tile plug" aria-hidden="true">${icon(ICON.connections, 26)}</div>`}<div><b>${esc(b)}</b><p>${esc(p)}</p></div>${k}</li>`).join('')}</ul>` : `<p class="note">${t('nothing')}</p>`}
 <h2>${see.app === null ? t('apps', { n: data.apps.length }) : esc(appName(see.app))}</h2><div class="scroll"><table class="tb-apps"><thead><tr><th>${t('app')}</th><th>${t('onWay')}</th><th class="n">${t('last7')}</th><th class="wide">${t('last14')}</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>
 <h2>${t('downloads')}</h2>${s.length ? chart('c1', s) : empty(t('noDownloads'), whyEmpty())}` };
   },
@@ -168,6 +168,12 @@ interface Edges { sizes(): string; dark(yes: boolean): void }
 const edges = (globalThis as { appanoEdges?: Edges }).appanoEdges;
 function fitEdges(): void { if (!edges) return; const [top, low] = edges.sizes().split(' '); document.documentElement.style.setProperty('--top', `${top}px`); document.documentElement.style.setProperty('--low', `${low}px`); }
 addEventListener('appano-edges', fitEdges); fitEdges();
+/** Android's back button: first the sheet closes, then the first page comes, then the phone leaves Appano. */
+if (edges) (globalThis as { appanoBack?: () => boolean }).appanoBack = () => {
+  const d = el<HTMLDialogElement>('dialog'); if (d.open) { d.close(); return true; }
+  if (see.page === 'today' || !data?.sources.length) return false;
+  location.replace('#today'); return true;
+};
 
 function render(): void {
   charts = [];
@@ -178,7 +184,7 @@ function render(): void {
   document.documentElement.classList.toggle('empty-board', !data.sources.length);
   el('nav').innerHTML = `<header><b>${see.app === null ? t('all') : esc(appName(see.app))}</b><span>${see.app === null ? t('apps', { n: data.apps.length }) : ''}</span></header>${data.sources.length ? PAGES.map(link).join('') : ''}<div class="low">${link('connections')}</div>`;
   el('main').innerHTML = `<div><div class="head"><div class="sign">${icon(ICON[page], 30)}</div><h1>${data.sources.length ? t(page) : t('firstTitle')}</h1>${tools ?? ''}</div>
-<div class="fresh">${data.sources.length ? `<span>${f.oldest ? t('fresh', { t: say.ago(f.oldest, data.now) }) : t('never')}</span><button id="refresh" ${busy ? 'disabled' : ''}>${t(busy ? 'refreshing' : 'refresh')}</button>${f.broken.length && page !== 'connections' ? `<button class="bad" data-page="connections">${t('broken', { n: f.broken.length })}</button>` : ''}` : `<span>${t('firstNote')}</span>`}</div>${page === 'today' ? bellAsk() : ''}${data.demo ? `<div class="made"><span>${t('demoNote')}</span><button class="btn" data-demo="off">${t('demoLeave')}</button></div>` : ''}${body}</div>`;
+<div class="fresh">${data.sources.length ? `<span>${f.oldest ? t('fresh', { t: say.ago(f.oldest, data.now) }) : t('never')}</span><button id="refresh" ${busy ? 'disabled' : ''}>${t(busy ? 'refreshing' : 'refresh')}</button>${f.broken && page !== 'connections' ? `<button class="bad" data-page="connections">${t('broken', { n: f.broken })}</button>` : ''}` : `<span>${t('firstNote')}</span>`}</div>${page === 'today' ? bellAsk() : ''}${data.demo ? `<div class="made"><span>${t('demoNote')}</span><button class="btn" data-demo="off">${t('demoLeave')}</button></div>` : ''}${body}</div>`;
   for (const c of charts) draw(el(c.id), c.input);
   edges?.dark(matchMedia('(prefers-color-scheme: dark)').matches || el('rail').offsetHeight > 0);
 }

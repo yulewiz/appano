@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { CONNECTORS } from '../src/connectors/index.ts';
 import { parseInstalls } from '../src/connectors/googlePlay.ts';
 import type { Release } from '../src/core/types.ts';
-import { byVersion, countries, days, downloads, lines, onTheWay, period, tasks, type Board } from '../src/core/views.ts';
+import { byVersion, countries, days, downloads, freshness, lines, onTheWay, period, tasks, type Board } from '../src/core/views.ts';
 import { memory, nodeDesk, openDb } from '../src/desk/node.ts';
 import { api } from '../src/desk/api.ts';
 import { serve } from '../src/desk/server.ts';
@@ -43,6 +43,13 @@ test('an old draft is not on its way, 2.10 is newer than 2.9', () => {
   const b = board({ releases: [r('s', 'a', '2.9', 'preparing'), r('s', 'a', '2.10', 'live'), r('s', 'a', '2.11', 'approved')] });
   assert.deepEqual(onTheWay(lines(b, 1)).map((l) => l.release.version), ['2.11']);
   assert.deepEqual(tasks(b, null).map((t) => t.kind), ['approved']);
+});
+test('a refused key is one thing to do, a missing right is one for each kind', () => {
+  const s = (productId: string, capability: string, trouble: any) => ({ store: 's', productId, capability, triedAt: NOW, okAt: NOW, trouble, message: null, nextAt: NOW, fails: 1, revision: 0 }) as any;
+  const all = ['a', 'b'].flatMap((p) => ['releases', 'reviews', 'installs'].map((c) => s(p, c, 'auth')));
+  const one = tasks(board({ syncs: all }), null); assert.equal(one.length, 1); assert.ok(one[0].kind === 'connection' && one[0].whole);
+  assert.equal(tasks(board({ syncs: [s('a', 'installs', 'permission'), s('b', 'installs', 'permission'), s('a', 'reviews', 'permission'), s('a', 'releases', null)] }), null).length, 2);
+  assert.equal(freshness(board({ syncs: all }), null).broken, 1);
 });
 test('Play report: quoted cells, days before the asked one are left out, changed columns are said', () => {
   const csv = 'Date,Package Name,Country,Daily Device Installs,Daily User Installs\r\n2026-12-01,com.x,TR,9,8\r\n2026-12-02,com.x,"US",3,2\r\n';
