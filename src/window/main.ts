@@ -233,9 +233,9 @@ function connect(k: Kind): void {
 async function send(anyway = false): Promise<void> {
   const d = el<HTMLDialogElement>('dialog'); let got: { code?: string; strong?: string[] };
   try { got = await ask('/api/hand-over', { anyway }); } catch (e) { return toast(why(e)); }
-  const title = `<h2 id="dialog-title">${t('handOver')}</h2>`, line = (a: string, b: string) => `<div class="line"><button class="btn" type="button" data-go>${a}</button><button class="btn soft" type="button" data-close>${b}</button></div>`;
+  const title = `<h2 id="dialog-title">${t('handOver')}</h2>`, line = (go: string, close: string, first = true) => { const b = [`<button class="btn${first ? '' : ' soft'}" type="button" data-go>${go}</button>`, `<button class="btn${first ? ' soft' : ''}" type="button" data-close>${close}</button>`]; return `<div class="line">${(first ? b : b.reverse()).join('')}</div>`; };
   d.className = ''; if (d.open) d.close();
-  if (!got.code) d.innerHTML = `${title}<p>${t('handStrong', { s: esc(got.strong!.join(', ')) })}</p><p class="note">${t('handStrongHow')}</p>${line(t('handAnyway'), t('cancel'))}`;
+  if (!got.code) d.innerHTML = `${title}<p>${t('handStrong', { s: esc(got.strong!.join(', ')) })}</p><p class="note">${t('handStrongHow')}</p>${line(t('handAnyway'), t('cancel'), false)}`;
   else d.innerHTML = `${title}<p>${t('handOverHow')}</p><div class="code" aria-label="${esc([...got.code].join(' '))}">${esc(got.code)}</div><p class="note">${t('handOverNote')}</p><p class="bad" role="alert"></p>${line(t('handSend'), t('close'))}`;
   d.querySelector<HTMLButtonElement>('[data-go]')!.onclick = async () => { if (!got.code) return send(true); try { await ask('/api/hand-send', {}); } catch (e) { d.querySelector('.bad')!.textContent = why(e); } };
   d.showModal();

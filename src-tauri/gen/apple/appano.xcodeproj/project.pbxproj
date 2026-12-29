@@ -165,14 +165,14 @@
 			path = Externals;
 			sourceTree = "<group>";
 		};
-		"TEMP_49451A28-913E-4EAE-96EA-0EE7CCB15FC7" /* arm64 */ = {
+		"TEMP_44A80303-7131-4B3E-BBEC-5793C7A20FAA" /* arm64 */ = {
 			isa = PBXGroup;
 			children = (
 			);
 			path = arm64;
 			sourceTree = "<group>";
 		};
-		"TEMP_58EC2CC8-E3B8-4883-9D21-2ED3678B39B1" /* x86_64 */ = {
+		"TEMP_75A05027-633D-4913-839C-A5013408EC7C" /* x86_64 */ = {
 			isa = PBXGroup;
 			children = (
 			);
