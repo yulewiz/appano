@@ -68,7 +68,7 @@ targets:
             CFBundleTypeRole: Viewer
             LSHandlerRank: Owner
             LSItemContentTypes: [app.appano.handover]
-        CFBundleShortVersionString: 1.0.0
+        CFBundleShortVersionString: 1.0.1
         CFBundleVersion: "9"
     entitlements:
       path: appano_iOS/appano_iOS.entitlements

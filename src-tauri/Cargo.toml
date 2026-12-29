@@ -1,6 +1,6 @@
 [package]
 name = "appano"
-version = "1.0.0"
+version = "1.0.1"
 description = "Every app you ship, on one board"
 license = "MIT"
 edition = "2024"
