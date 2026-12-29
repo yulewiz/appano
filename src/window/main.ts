@@ -11,7 +11,7 @@ import { card, outNow, released, releaseDays, usualReview } from '../core/card.t
 import { notes, page as cardPage, picture, type CardLook } from './card.ts';
 import { draw, type ChartInput } from './chart.ts';
 import { codeTyped } from './code.ts';
-import { STATE_SAID, storeName, teller } from './said.ts';
+import { deskName, STATE_SAID, storeName, teller } from './said.ts';
 import { LANGS, MENU, speaker, type Key, type Lang } from './text.ts';
 
 interface Kind { id: string; name: string; fields: Field[]; steps: string[]; capabilities: string[] }
@@ -117,12 +117,12 @@ const PAGE: Record<Page, () => { body: string; tools?: string }> = {
       if (x.kind === 'reviews') return [x.app.id, t('tReviews', { a: x.app.name, n: x.count }), t('worst', { n: x.worst }), `<button class="btn soft" data-page="reviews" data-pick="${x.app.id}">${t('see')}</button>`];
       if (x.kind === 'connection') return [x.product.appId, t('tConn', { s: `${storeName(x.product.store)}, ${t(`${x.sync.capability}_` as Key)}` }), trouble(x.sync.trouble!), `<button class="btn soft" data-page="connections">${t('see')}</button>`];
       const s = storeName(x.line.product.store), k = { rejected: 'tRejected', approved: 'tApproved', halted: 'tHalted' }[x.kind] as Key;
-      return [x.line.app.id, `${t(k, { a: x.line.app.name, v: x.line.release.version })}, ${s}`, t(`${x.kind}Note` as Key, { s }), `<a class="btn soft" target="_blank" rel="noreferrer" href="${HOME[x.line.product.store] ?? '#'}">${t('open')}</a>`];
+      return [x.line.app.id, `${t(k, { a: x.line.app.name, v: x.line.release.version })}, ${s}`, t(`${x.kind}Note` as Key, { s: deskName(x.line.product.store) }), `<a class="btn soft" target="_blank" rel="noreferrer" href="${HOME[x.line.product.store] ?? '#'}">${t('open')}</a>`];
     });
     const all = lines(data, null), rows = data.apps.filter((a) => see.app === null || a.id === see.app).map((a) => {
       const way = onTheWay(all.filter((l) => l.app.id === a.id)), w = whole(a.id, 7), two = whole(a.id, 14);
       return `<tr data-app="${a.id}"><td><div class="who">${tile(a.id)}<div><b>${esc(a.name)}</b><small>${data.products.filter((p) => p.appId === a.id).map((p) => storeName(p.store)).join(', ')}</small></div></div></td>
-<td>${way.length ? way.map((l) => `${state(l.release.state)}<small>${esc(l.release.version)}, ${storeName(l.product.store)}</small>`).join('') : `<span class="note">${t('noWay')}</span>`}</td><td class="n">${w ? `<b>${num(total(w.now))}</b><small>${date(w.last)}</small>` : `<span class="note">${t('notGiven')}</span>`}</td><td class="wide">${two ? mini(two.now[0].days.map((_, i) => sum(two.now.map((s) => s.values[i])))) : ''}</td></tr>`;
+<td>${way.length ? way.map((l) => `<div class="way">${state(l.release.state)}<small>${esc(l.release.version)}, ${storeName(l.product.store)}</small></div>`).join('') : `<span class="note">${t('noWay')}</span>`}</td><td class="n">${w ? `<b>${num(total(w.now))}</b><small>${range(w.now[0].days[0]!, w.last)}</small>` : `<span class="note">${t('notGiven')}</span>`}</td><td class="wide">${two ? mini(two.now[0].days.map((_, i) => sum(two.now.map((s) => s.values[i])))) : ''}</td></tr>`;
     });
     const s = series();
     return { tools: s.length ? seg() : '', body: `${away()}<h2>${t('waiting')}</h2>${list.length ? `<ul class="rows">${list.map(([a, b, p, k]) => `<li>${tile(a)}<div><b>${esc(b)}</b><p>${esc(p)}</p></div>${k}</li>`).join('')}</ul>` : `<p class="note">${t('nothing')}</p>`}
@@ -137,7 +137,7 @@ const PAGE: Record<Page, () => { body: string; tools?: string }> = {
     const out = (l: VersionLine): string => { const d = released(data, l.release); return d ? date(d.day) : ''; };
     const old = all.filter((l) => !way.includes(l) && !IN_STORE.includes(l.release.state)).sort((a, b) => (b.release.createdAt ?? '').localeCompare(a.release.createdAt ?? '') || byVersion(b.release.version, a.release.version));
     return { body: `<h2>${t('onWay')}</h2>${way.length ? `<ul class="rows">${way.map(row).join('')}</ul>` : `<p class="note">${t('noVersions')}</p>`}
-<h2>${t('inStore')}</h2><div class="scroll"><table class="tb-now"><thead><tr><th>${t('app')}</th><th>${t('store')}</th><th class="n">${t('version')}</th><th>${t('share')}</th><th></th></tr></thead><tbody>${inStore(all).map((l) => `<tr><td><div class="who">${tile(l.app.id)}<b>${esc(l.app.name)}</b></div></td><td>${storeName(l.product.store)}</td><td class="n"><b>${esc(l.release.version)}</b></td><td>${share(l)}</td><td class="n">${cardButton(l)}</td></tr>`).join('')}</tbody></table></div>
+<h2>${t('inStore')}</h2><div class="scroll"><table class="tb-now"><thead><tr><th>${t('app')}</th><th>${t('store')}</th><th class="n">${t('version')}</th><th>${t('share')}</th><th></th></tr></thead><tbody>${inStore(all).map((l) => `<tr><td><div class="who">${tile(l.app.id)}<b>${esc(l.app.name)}<span class="v"> ${esc(l.release.version)}</span></b></div></td><td>${storeName(l.product.store)}</td><td class="n"><b>${esc(l.release.version)}</b></td><td>${share(l)}</td><td class="n">${cardButton(l)}</td></tr>`).join('')}</tbody></table></div>
 ${old.length ? `<h2>${t('history')}</h2><div class="scroll"><table class="tb-old"><thead><tr><th>${t('version')}</th><th>${t('store')}</th><th>${t('day_')}</th><th></th><th></th></tr></thead><tbody>${old.map((l) => `<tr><td><b>${esc(l.app.name)} ${esc(l.release.version)}</b></td><td>${storeName(l.product.store)}</td><td>${out(l)}</td><td>${state(l.release.state)}</td><td class="n">${l.release.state === 'replaced' ? cardButton(l) : ''}</td></tr>`).join('')}</tbody></table></div>` : ''}` };
   },
   downloads() {
@@ -156,8 +156,10 @@ ${list.length && !see.country ? `<h2>${t('countries')}</h2><ul class="bars">${li
   reviews() {
     const all = reviews(data, see.app), show = see.stars || (all.some((r) => !r.reply) ? 'open' : 'all'), before = (r: typeof all[number]) => data.changes.filter((c) => c.store === r.store && c.productId === r.productId && c.id === r.id).at(-1), list = all.filter((r) => (show === 'open' ? !r.reply : show === 'changed' ? before(r) : show === 'low' ? r.rating <= 3 : true)), one = list.find((r) => `${r.store}|${r.id}` === see.review) ?? list[0], stars = (n: number) => `<span class="stars" role="img" aria-label="${t('stars', { n })}">${'★'.repeat(n)}${'☆'.repeat(5 - n)}</span>`;
     const app = (r: typeof all[number]) => appName(data.products.find((p) => p.store === r.store && p.id === r.productId)!.appId), meta = (r: typeof all[number]) => `<div class="meta">${stars(r.rating)}<span>${esc(app(r))}</span><span>${storeName(r.store)}</span>${r.place ? `<span>${esc(place(r.place))}</span>` : ''}<span>${date(r.at)}</span></div>`;
+    // What comes after the words: how it was before, and the answer. Next to the list on a computer, inside it on a phone.
+    const c = one && before(one), rest = !one ? '' : `${c ? `<h3>${t('wasUntil', { d: date(c.at) })}</h3><p class="was">${stars(c.rating)} ${esc([c.title, c.body].filter(Boolean).join(': '))}</p>` : ''}${one.reply ? `<h3>${t('yourReply')}</h3><p class="reply">${esc(one.reply.body)}</p>` : `<a class="btn" target="_blank" rel="noreferrer" href="${HOME[one.store] ?? '#'}">${t('replyThere', { s: deskName(one.store) })}</a>`}`;
     return { body: `<div class="filters"><div class="chips">${([['open', 'open_'], ['all', 'everything'], ['low', 'low'], ...(all.some(before) ? [['changed', 'changedChip'] as const] : [])] as const).map(([v, k]) => `<button data-stars="${v}" aria-pressed="${show === v}">${t(k)}</button>`).join('')}</div></div>
-${one ? `<div class="split"><ul>${list.map((r) => `<li><button data-review="${esc(`${r.store}|${r.id}`)}" aria-pressed="${r === one}">${r.title ? `<b>${esc(r.title)}</b>` : ''}${meta(r)}<p>${esc(r.body)}</p></button></li>`).join('')}</ul><div class="one"><h2>${esc(one.title || app(one))}</h2>${meta(one)}<blockquote>${esc(one.body)}</blockquote>${((c) => (c ? `<h3>${t('wasUntil', { d: date(c.at) })}</h3><p class="was">${stars(c.rating)} ${esc([c.title, c.body].filter(Boolean).join(': '))}</p>` : ''))(before(one))}${one.reply ? `<h3>${t('yourReply')}</h3><p class="reply">${esc(one.reply.body)}</p>` : `<a class="btn" target="_blank" rel="noreferrer" href="${HOME[one.store] ?? '#'}">${t('replyThere', { s: storeName(one.store) })}</a>`}</div></div>` : `<p class="note">${t('noReviews')}</p>`}
+${one ? `<div class="split"><ul>${list.map((r) => `<li><button data-review="${esc(`${r.store}|${r.id}`)}" aria-pressed="${r === one}">${r.title ? `<b>${esc(r.title)}</b>` : ''}${meta(r)}<p>${esc(r.body)}</p></button>${r === one ? `<div class="more">${rest}</div>` : ''}</li>`).join('')}</ul><div class="one"><h2>${esc(one.title || app(one))}</h2>${meta(one)}<blockquote>${esc(one.body)}</blockquote>${rest}</div></div>` : `<p class="note">${t('noReviews')}</p>`}
 ${data.products.some((p) => p.store === 'google-play') ? `<p class="note" style="margin-top:26px">${t('playWeek')}</p>` : ''}` };
   },
   connections() {
@@ -201,12 +203,14 @@ function bellPart(): string {
 async function load(): Promise<void> { data = await ask('/api/board'); render(); }
 /** A phone that has put Appano away: there the native side looks for news, see src/desk/alone.ts. */
 const asleep = (): boolean => phone() && document.hidden;
+/** On a phone the page has no focus until the first tap, being on the screen is enough. */
+const looking = (): boolean => (phone() ? !document.hidden : document.hasFocus());
 async function refresh(force: boolean): Promise<void> {
   if (busy || (asleep() && !force)) return;
   busy = true; render();
   const before = data;
   try { await ask('/api/sync', { force }); if (force) toast(t('done')); } catch (e) { toast(why(e)); }
-  if (document.hasFocus()) await visit();
+  if (looking()) await visit();
   busy = false; await load(); tell(before);
 }
 /** Says once what changed since the last look. */
@@ -320,7 +324,7 @@ document.addEventListener('click', (e) => {
 });
 document.addEventListener('change', (e) => { const x = e.target as HTMLSelectElement; if (x.id === 'country') { see.country = x.value; render(); } });
 const route = () => { const h = location.hash.slice(1) as Page; if (h in PAGE) see.page = h; };
-addEventListener('hashchange', () => { route(); render(); el('main').scrollTop = 0; });
+addEventListener('hashchange', () => { route(); render(); el('main').scrollTop = 0; scrollTo(0, 0); });
 addEventListener('resize', () => { for (const c of charts) draw(el(c.id), c.input); });
 if ('__TAURI__' in globalThis) {
   const desk = await (await import('../desk/shell.ts')).start({ refresh: (force) => void refresh(force), handed: () => void (async () => { if (data?.demo) await demo(false); receive(true); })(), words: Object.fromEntries(MENU.map((k) => [k, t(k)])) });
@@ -334,4 +338,4 @@ addEventListener('focus', () => void visit());
 // A phone puts the page to sleep: coming back is the moment to look for news.
 document.addEventListener('visibilitychange', () => { if (!document.hidden && data) { void visit().then(() => refresh(false)); void rings('look'); } });
 // Started in the background is not a look: the focus event says when the user comes.
-route(); if (document.hasFocus()) await visit(); await load(); void refresh(false); void rings('look');
+route(); if (looking()) await visit(); await load(); void refresh(false); void rings('look');

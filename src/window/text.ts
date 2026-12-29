@@ -91,7 +91,7 @@ export function speaker(lang: Lang) {
   const num = (n: number, digits = 0): string => n.toLocaleString(lang, { maximumFractionDigits: digits });
   const span = (ms: number): string => { const m = Math.max(0, Math.floor(ms / 60_000)); return m < 60 ? t('min', { n: Math.max(1, m) }) : m < 48 * 60 ? t('hour', { n: Math.floor(m / 60) }) : t('day', { n: Math.floor(m / 1440) }); };
   const date = (day: string, long = false): string => new Date(day.length === 10 ? `${day}T12:00:00Z` : day).toLocaleDateString(lang, { day: 'numeric', month: long ? 'long' : 'short', ...(day.length === 10 ? { timeZone: 'UTC' } : {}), ...(long ? { weekday: 'long' } : {}) });
-  const time = (iso: string): string => new Date(iso).toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit' });
+  const time = (iso: string): string => new Date(iso).toLocaleTimeString(lang, { hour: 'numeric', minute: '2-digit' });
   const names = new Intl.DisplayNames(lang, { type: 'region' }), langs = new Intl.DisplayNames(lang, { type: 'language' });
   const place = (p?: string): string => { try { return !p ? '' : /^[A-Z]{2}$/.test(p) ? names.of(p) ?? p : /^[a-z]{2,3}([-_].*)?$/.test(p) ? langs.of(p.replace('_', '-')) ?? p : p; } catch { return p ?? ''; } };
   const conn = (x: string): string => (lang === 'tr' ? CONNECTOR_TR[x] ?? x : x);

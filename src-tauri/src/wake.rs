@@ -32,9 +32,9 @@ pub fn register() {
         std::mem::forget(kept);
     }
     #[cfg(debug_assertions)]
-    // Only for trying it in the simulator, which never wakes anybody: APPANO_WAKE=1 looks, =say speaks.
+    // Only for trying it in the simulator, which never wakes anybody: APPANO_WAKE=1 looks, "title|words" speaks.
     if let Some(what) = std::env::var_os("APPANO_WAKE") {
-        thread::spawn(move || { thread::sleep(Duration::from_secs(3)); if what == "say" { say("Inkwell: 2 yıldız", "Uygulama açılınca duruyor", 6.0) } else { eprintln!("look: {:?}", look()) } });
+        thread::spawn(move || { thread::sleep(Duration::from_secs(3)); if let Some((title, body)) = what.to_string_lossy().split_once('|') { say(title, body, 6.0) } else { eprintln!("look: {:?}", look()) } });
     }
 }
 

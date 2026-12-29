@@ -10,3 +10,5 @@ dist/
 src-tauri/target/
 src-tauri/gen/schemas/
 src-tauri/alone.js
+store/raw/
+store/shots/

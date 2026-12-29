@@ -23,7 +23,7 @@ export async function fillDemo(db: Db, now: Date): Promise<void> {
     const rows: Row[] = [];
     const late = pack ? 4 : 1;
     for (const [store, pid, share, late, metric] of [['app-store', id, 0.62, 1, 'installs.first'], ...(pack ? [['google-play', pack, 0.38, 4, 'installs.users']] : [])] as [string, string, number, number, string][]) for (let n = 120; n >= late; n--) for (const [c, w] of [['US', 0.4], ['TR', 0.22], ['DE', 0.14], ['GB', 0.1], ['JP', 0.08], ['BR', 0.06]] as [string, number][])
-      rows.push({ type: 'metric', store, productId: pid, day: day(n), name: metric, value: Math.round(base * share * w * (1.6 - n / 200) * (0.6 + rnd() * 0.8) * (n < 24 && n > 18 ? 1.8 : 1)), dims: { country: c }, complete: true } satisfies Metric);
+      rows.push({ type: 'metric', store, productId: pid, day: day(n), name: metric, value: Math.round(base * share * w * (1.6 - n / 200) * (0.6 + rnd() * 0.8) * (n < 21 && n > 13 ? 1.7 : 1)), dims: { country: c }, complete: true } satisfies Metric);
     // The last two days came an hour ago, the rest two days ago.
     await saveRows(db, rows.filter((r) => r.type === 'metric' && r.day < day(late + 1)), at(50)); await saveRows(db, rows, at(1));
   }
