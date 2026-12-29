@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { CONNECTORS } from '../src/connectors/index.ts';
 import { parseInstalls } from '../src/connectors/googlePlay.ts';
@@ -38,6 +39,11 @@ test('Play report: quoted cells, days before the asked one are left out, changed
   const csv = 'Date,Package Name,Country,Daily Device Installs,Daily User Installs\r\n2026-12-01,com.x,TR,9,8\r\n2026-12-02,com.x,"US",3,2\r\n';
   assert.deepEqual(parseInstalls(csv, 'com.x', '2026-12-02').map((x) => [x.day, x.dims?.country, x.value, x.name]), [['2026-12-02', 'US', 2, 'installs.users']]);
   assert.throws(() => parseInstalls('Date,Country\n', 'com.x', '2026-12-02'), /columns changed/);
+});
+test('what a key can go wrong with is said in Turkish too', () => {
+  const said = (f: string) => [...readFileSync(new URL(`../${f}`, import.meta.url), 'utf8').matchAll(/(?:ConnectorError|trouble)\("?'?(?:auth|permission)"?'?, ["']([^"']+)["']/g)].map((m) => m[1]);
+  const all = new Set(['src/host/sign.ts', 'src/desk/api.ts', 'src-tauri/src/door.rs'].flatMap(said)); assert.ok(all.size >= 6);
+  for (const x of all) assert.ok(CONNECTOR_TR[x], x);
 });
 test('every word of every connector has a Turkish line, placeholders match', () => {
   for (const c of CONNECTORS) for (const s of [...c.steps, ...c.fields.flatMap((f) => [f.label, f.help ?? f.label])]) assert.ok(CONNECTOR_TR[s], s);

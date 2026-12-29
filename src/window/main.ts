@@ -1,9 +1,11 @@
 // The window. It holds no secret and no rule: it asks the desk for the board, works out the pages with src/core/views and
 // draws them. Text from the stores is always escaped.
-import type { Field } from '../core/types.ts';
+import { news } from '../core/news.ts';
+import { ConnectorError, type Field } from '../core/types.ts';
+import type { Ask } from '../desk/api.ts';
 import { byVersion, countries, dayOf, days, downloads, freshness, IN_STORE, inStore, lines, onTheWay, releaseDays, reviews, shift, sum, tasks, type Board, type Series, type VersionLine } from '../core/views.ts';
 import { draw, type ChartInput } from './chart.ts';
-import { LANGS, speaker, type Key, type Lang } from './text.ts';
+import { LANGS, MENU, speaker, type Key, type Lang } from './text.ts';
 
 interface Kind { id: string; name: string; fields: Field[]; steps: string[]; capabilities: string[] }
 type Data = Omit<Board, 'sources'> & { sources: { id: number; connector: string; fields: Record<string, string> }[]; kinds: Kind[] };
@@ -27,11 +29,15 @@ const ICON: Record<Page | 'all', string> = {
 };
 const PAGES: Page[] = ['today', 'versions', 'downloads', 'reviews'];
 
-async function ask(path: string, body?: unknown): Promise<any> {
+/** Over the local server. In the desktop app `start` puts the native desk in its place. */
+let ask: Ask = async (path, body) => {
   const r = await fetch(path, { method: body ? 'POST' : 'GET', headers: { 'x-appano': token, ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined }), j = await r.json();
-  if (!r.ok) throw new Error(j.error ?? t('error'));
+  if (!r.ok) throw j.trouble ? new ConnectorError(j.trouble, j.error) : new Error(t('error'));
   return j;
-}
+};
+/** What went wrong, in the user's language. */
+const why = (e: unknown): string => { if (!(e instanceof ConnectorError)) return t('error'); const x = conn(e.message); if (lang === 'en' || x !== e.message) return x; const w = trouble(e.trouble); return `${w[0].toLocaleUpperCase(lang)}${w.slice(1)}.`; };
+let notify: ((title: string, body: string) => void) | null = null;
 const toast = (s: string) => { const x = el('toast'); x.textContent = s; x.style.visibility = 'visible'; setTimeout(() => (x.style.visibility = 'hidden'), 3500); };
 const tile = (name: string) => `<div class="tile" aria-hidden="true">${esc([...name][0]?.toLocaleUpperCase(lang))}</div>`;
 const appName = (id: number) => data.apps.find((a) => a.id === id)?.name ?? '';
@@ -131,8 +137,18 @@ async function load(): Promise<void> { data = await ask('/api/board'); render();
 async function refresh(force: boolean): Promise<void> {
   if (busy) return;
   busy = true; render();
-  try { await ask('/api/sync', { force }); if (force) toast(t('done')); } catch (e) { toast((e as Error).message); }
-  busy = false; await load();
+  const before = data;
+  try { await ask('/api/sync', { force }); if (force) toast(t('done')); } catch (e) { toast(why(e)); }
+  busy = false; await load(); tell(before);
+}
+/** Says once what changed since the last look. */
+function tell(before: Data): void {
+  const TITLE = { in_review: 'tInReview', rejected: 'tRejected', approved: 'tApproved', live: 'tLive', rolling_out: 'tRolling', halted: 'tHalted' } as Record<string, Key>, NOTE = { rejected: 'rejectedNote', approved: 'approvedNote', halted: 'haltedNote' } as Record<string, Key>;
+  if (notify) for (const x of news(before, data)) {
+    if (x.kind === 'state') notify(t(TITLE[x.state], { a: x.app, v: x.version }), `${storeName(x.store)}${NOTE[x.state] ? `. ${t(NOTE[x.state], { s: storeName(x.store) })}` : ''}`);
+    else if (x.kind === 'reviews') notify(t('tNew', { a: x.app, n: x.count }), t('worst', { n: x.worst }));
+    else notify(t('tStars', { a: x.app, n: x.review.rating }), `${x.review.title ? `${x.review.title}: ` : ''}${x.review.body}`.slice(0, 180));
+  }
 }
 
 const field = (f: Field): string => `<label for="f-${f.key}">${esc(conn(f.label))}${f.optional ? ` <span class="note">${t('optional')}</span>` : ''}</label><input id="f-${f.key}" name="${f.key}" ${f.kind === 'file' ? 'type="file"' : 'type="text" autocomplete="off" spellcheck="false"'} ${f.optional ? '' : 'required'}>${f.help ? `<p class="note">${esc(conn(f.help))}</p>` : ''}`;
@@ -154,7 +170,7 @@ function connect(k: Kind): void {
       const values: Record<string, string> = {};
       for (const f of k.fields) { const i = form.elements.namedItem(f.key) as HTMLInputElement; values[f.key] = f.kind === 'file' ? (await i.files?.[0]?.text()) ?? '' : i.value.trim(); }
       await ask('/api/connect', { connector: k.id, values }); d.close(); see.page = 'today'; location.hash = 'today'; await load();
-    } catch (x) { bad.textContent = (x as Error).message; }
+    } catch (x) { bad.textContent = why(x); }
     go.disabled = false; go.textContent = t('connect');
   };
   d.showModal();
@@ -188,5 +204,9 @@ document.addEventListener('change', (e) => { const x = e.target as HTMLSelectEle
 const route = () => { const h = location.hash.slice(1) as Page; if (h in PAGE) see.page = h; };
 addEventListener('hashchange', () => { route(); render(); el('main').scrollTop = 0; });
 addEventListener('resize', () => { for (const c of charts) draw(el(c.id), c.input); });
+if ('__TAURI__' in globalThis) {
+  document.documentElement.classList.add('shell');
+  const desk = await (await import('../desk/shell.ts')).start({ refresh: (force) => void refresh(force), words: Object.fromEntries(MENU.map((k) => [k, t(k)])) });
+  ask = (path, body) => desk.ask(path, body).catch((e) => { console.error(e); throw e instanceof ConnectorError ? e : new Error(t('error')); }); notify = desk.notify;
+} else setInterval(() => void refresh(false), 5 * 60_000);
 route(); await load(); void refresh(false);
-setInterval(() => void refresh(false), 5 * 60_000);

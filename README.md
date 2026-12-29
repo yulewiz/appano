@@ -4,15 +4,21 @@ Every app you ship, on one board: which version is in review, how many people do
 
 Appano is a desktop app (Mac and Windows). It is open source, it has no account and no server of its own: your keys stay in your computer's keychain and your numbers stay in a file on your disk.
 
-**Status: early.** The connectors, the database and the first five pages work on your own data. The installable app is not there yet: for now a local server opens the window in your browser.
+**Status: early.** The app opens in its own window, reads both stores and tells you when something changes. There is no download yet, you build it yourself:
 
 ```bash
 npm install
+npm run bundle   # Appano.app in src-tauri/target/release/bundle/macos
+```
+
+You need Node 24 or newer and [Rust](https://rustup.rs). To work on it in the browser, without building the app:
+
+```bash
 npm run demo    # made up apps, no key needed
 npm start       # your own apps: http://127.0.0.1:4517
 ```
 
-`npm start` keeps typed keys in the macOS keychain. The database is one file in `~/Library/Application Support/Appano`.
+The database is one file: `~/Library/Application Support/Appano/appano.db` on the Mac, `%APPDATA%\Appano\appano.db` on Windows. Keys are in the system keychain, never in that file.
 
 | Connector | Reads | You need |
 |---|---|---|
@@ -38,8 +44,13 @@ One file in `src/connectors/` and one line in `index.ts`. The contract is in `sr
 3. It uses web standards only: no Node, no DOM.
 
 ```bash
-npm test
+npm test               # connectors, database, pages
+npm run test:native    # the native door: signing, hosts, keychain rules
 ```
+
+## How it is built
+
+`src/core` and `src/connectors` decide what to ask and what it means. `src/window` draws it. `src/desk` connects them to a database and a door to the network: `shell.ts` talks to the native side in `src-tauri` (Rust, [Tauri](https://tauri.app)), `node.ts` does the same for the local server and the tests. Secrets stay on the native side.
 
 ## License
 

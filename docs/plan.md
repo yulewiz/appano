@@ -19,9 +19,9 @@
 ## Order
 1. Connectors: App Store Connect, Google Play (done: versions, reviews, downloads; both download readers need a live check). Next: Play vitals.
 2. Database and the sync loop (done: last success per capability, waiting after trouble, 90 days on the first visit). Next: backfill up to a year.
-3. Shell: keychain, signing, tray, notifications, start with the computer.
-4. Pages: Connections, Today, Versions, Reviews, Downloads (done, in `src/window`, served by `src/desk` until the shell exists). Then the release card, moving a store page to another app, settings.
-5. Mac signing and notarization, Windows signing, updates.
+3. Shell (done on the Mac: window, native door with keychain and signing, menu bar icon, notifications). Next: start with the computer, a try on Windows.
+4. Pages: Connections, Today, Versions, Reviews, Downloads (done, in `src/window`). Then the release card, moving a store page to another app, settings.
+5. Mac signing with a distribution certificate and notarization, Windows signing, updates.
 
 Later: revenue (RevenueCat, Stripe), your own numbers (JSON address, SQL), crashes (Sentry), posts, site, viewing from the phone.
 Not planned: publishing apps from Appano, answering reviews automatically, an account.

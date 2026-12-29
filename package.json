@@ -14,10 +14,15 @@
     "types": "tsc -p .",
     "demo": "node tools/demo.ts",
     "try": "node tools/try.ts",
-    "add": "node tools/add.ts"
+    "add": "node tools/add.ts",
+    "build": "node tools/build.ts",
+    "app": "tauri dev",
+    "bundle": "CI=true tauri build --bundles app",
+    "test:native": "cargo test --manifest-path src-tauri/Cargo.toml"
   },
   "devDependencies": {
     "@fontsource-variable/overpass": "^6.0.1",
+    "@tauri-apps/cli": "^2.13.1",
     "@types/node": "^26.6.12",
     "typescript": "^7.1.2"
   }

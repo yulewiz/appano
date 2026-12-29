@@ -1,0 +1,143 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+//! The native half of Appano: a window, the database file, the door to the stores, the menu bar. What to ask a store and
+//! what to show is decided in src/, in TypeScript.
+mod door;
+#[cfg(feature = "peek")]
+mod peek;
+mod store;
+
+use door::{Door, Reply, Trouble, Values, Who};
+use serde_json::{Map, Value};
+use std::{collections::HashMap, path::PathBuf, sync::Arc, thread, time::Duration};
+use store::Store;
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, Url, WebviewUrl, WebviewWindowBuilder, WindowEvent, image::Image, menu::{MenuBuilder, MenuItemBuilder, SubmenuBuilder}, tray::TrayIconBuilder};
+use tauri_plugin_notification::NotificationExt;
+
+type Doors<'a> = State<'a, Arc<Door>>;
+
+#[tauri::command(async)]
+fn db_all(store: State<Store>, line: Vec<Value>) -> Result<Vec<Map<String, Value>>, String> {
+    store.all(&line)
+}
+
+#[tauri::command(async)]
+fn db_batch(store: State<Store>, list: Vec<Vec<Value>>) -> Result<(), String> {
+    store.batch(&list)
+}
+
+#[tauri::command(async)]
+fn door_try(door: Doors, connector: String, values: Values) -> Result<u64, Trouble> {
+    door.attempt(&connector, values)
+}
+
+#[tauri::command(async)]
+fn door_keep(door: Doors, attempt: u64, source: i64) -> Result<(), Trouble> {
+    door.keep(attempt, source)
+}
+
+#[tauri::command(async)]
+fn door_open(door: Doors, source: i64, connector: String, fields: Values) -> Result<(), Trouble> {
+    door.saved(source, &connector, fields)
+}
+
+#[tauri::command(async)]
+fn door_forget(door: Doors, source: i64, connector: String) -> Result<(), Trouble> {
+    door.forget(source, &connector)
+}
+
+#[tauri::command]
+async fn door_get(door: Doors<'_>, source: Option<i64>, attempt: Option<u64>, url: String) -> Result<Reply, Trouble> {
+    let (door, who) = (door.inner().clone(), match (source, attempt) { (Some(s), _) => Who::Saved(s), (_, a) => Who::Attempt(a.unwrap_or_default()) });
+    tauri::async_runtime::spawn_blocking(move || door.get(who, &url)).await.unwrap_or_else(|_| Err(Trouble { trouble: "network", message: "The request was cut off".into() }))
+}
+
+/// Pages of the stores open in the user's browser, nothing else does.
+#[tauri::command(async)]
+fn open_page(url: String) -> Result<(), String> {
+    let u = Url::parse(&url).map_err(|e| e.to_string())?;
+    if u.scheme() != "https" || !matches!(u.host_str(), Some("appstoreconnect.apple.com" | "play.google.com")) {
+        return Err("Appano does not open this address".into());
+    }
+    open::that_detached(u.as_str()).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn notify(app: AppHandle, title: String, body: String) -> Result<(), String> {
+    app.notification().builder().title(title).body(body).show().map_err(|e| e.to_string())
+}
+
+/// The menu bar icon and, on the Mac, the menus. The window calls this once it knows the language; the words are in
+/// src/window/text.ts.
+#[tauri::command]
+fn menus(app: AppHandle, words: HashMap<String, String>) -> Result<(), String> {
+    let w = |k: &str| words.get(k).cloned().unwrap_or_else(|| k.to_string());
+    let make = || -> tauri::Result<()> {
+        if app.tray_by_id("appano").is_some() {
+            return Ok(());
+        }
+        let item = |id: &str, word: &str| MenuItemBuilder::with_id(id, w(word)).build(&app);
+        let menu = MenuBuilder::new(&app).item(&item("open", "mOpen")?).item(&item("refresh", "refresh")?).separator().item(&item("quit", "mQuit")?).build()?;
+        TrayIconBuilder::with_id("appano").icon(Image::from_bytes(include_bytes!("../icons/tray.png"))?).icon_as_template(true).tooltip("Appano").menu(&menu).build(&app)?;
+        #[cfg(target_os = "macos")]
+        {
+            let refresh = MenuItemBuilder::with_id("refresh", w("refresh")).accelerator("Cmd+R").build(&app)?;
+            let own = SubmenuBuilder::new(&app, "Appano").about_with_text(w("mAbout"), None).separator().item(&refresh).separator().hide_with_text(w("mHide")).hide_others_with_text(w("mOthers")).show_all_with_text(w("mAll")).separator().quit_with_text(w("mQuit")).build()?;
+            let edit = SubmenuBuilder::new(&app, w("mEdit")).undo_with_text(w("mUndo")).redo_with_text(w("mRedo")).separator().cut_with_text(w("mCut")).copy_with_text(w("mCopy")).paste_with_text(w("mPaste")).select_all_with_text(w("mSelect")).build()?;
+            let window = SubmenuBuilder::new(&app, w("mWindow")).minimize_with_text(w("mSmall")).close_window_with_text(w("mClose")).build()?;
+            app.set_menu(MenuBuilder::new(&app).items(&[&own, &edit, &window]).build()?)?;
+        }
+        Ok(())
+    };
+    make().map_err(|e| e.to_string())
+}
+
+fn show(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+
+fn data_file(app: &AppHandle) -> tauri::Result<PathBuf> {
+    match std::env::var_os("APPANO_DB") { Some(p) => Ok(p.into()), None => Ok(app.path().data_dir()?.join("Appano").join("appano.db")) }
+}
+
+fn main() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_notification::init())
+        .invoke_handler(tauri::generate_handler![db_all, db_batch, door_try, door_keep, door_open, door_forget, door_get, open_page, notify, menus])
+        .setup(|app| {
+            app.manage(Store::open(&data_file(app.handle())?)?);
+            app.manage(Arc::new(Door::new()));
+            let w = WebviewWindowBuilder::new(app, "main", WebviewUrl::default()).title("Appano").inner_size(1240.0, 820.0).min_inner_size(420.0, 480.0)
+                // The board keeps itself fresh while the window is closed.
+                .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled)
+                .on_navigation(|u| matches!(u.scheme(), "tauri") || matches!(u.host_str(), Some("tauri.localhost")));
+            #[cfg(target_os = "macos")]
+            let w = w.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true);
+            w.build()?;
+            #[cfg(feature = "peek")]
+            peek::watch(app.handle().clone());
+            let handle = app.handle().clone();
+            thread::spawn(move || loop {
+                thread::sleep(Duration::from_secs(300));
+                let _ = handle.emit("tick", ());
+            });
+            Ok(())
+        })
+        .on_menu_event(|app, e| match e.id().as_ref() {
+            "open" => show(app),
+            "refresh" => { let _ = app.emit("refresh", ()); }
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        // Closing the window leaves Appano in the menu bar. Quitting is in the menus.
+        .on_window_event(|w, e| if let WindowEvent::CloseRequested { api, .. } = e { api.prevent_close(); let _ = w.hide(); })
+        .build(tauri::generate_context!())
+        .expect("Appano could not start")
+        .run(|_app, _e| {
+            #[cfg(target_os = "macos")]
+            if let RunEvent::Reopen { .. } = _e { show(_app); }
+        });
+}

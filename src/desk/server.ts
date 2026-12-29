@@ -34,7 +34,7 @@ export function serve(db: Db, vault: Vault, token = randomBytes(24).toString('he
       const m = /^\/((?:window|core)\/[a-zA-Z]+)\.(?:js|ts)$/.exec(path);
       if (m && existsSync(`${SRC}${m[1]}.ts`)) return send(200, stripTypeScriptTypes(readFileSync(`${SRC}${m[1]}.ts`, 'utf8')), 'text/javascript');
       return send(404, '', 'text/plain');
-    } catch (e) { return json(e instanceof ConnectorError ? 422 : 500, { error: e instanceof ConnectorError ? e.message : 'Something went wrong' }); }
+    } catch (e) { return json(e instanceof ConnectorError ? 422 : 500, e instanceof ConnectorError ? { error: e.message, trouble: e.trouble } : { error: 'Something went wrong' }); }
   });
   return s;
 }

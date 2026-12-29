@@ -3,7 +3,7 @@ const en = {
   all: 'All apps', apps: '{n} app|{n} apps', today: 'Today', versions: 'Versions', downloads: 'Downloads', reviews: 'Reviews', connections: 'Connections',
   fresh: 'Data from {t}', never: 'No data yet', refresh: 'Refresh', refreshing: 'Refreshing…', broken: '{n} connection needs you|{n} connections need you', done: 'Up to date',
   waiting: 'Waiting for you', nothing: 'Nothing waits for you.', open: 'Open', see: 'See',
-  tRejected: '{a} {v} was rejected', tApproved: '{a} {v} is approved', tHalted: '{a} {v} is paused', tReviews: '{a}: {n} review without a reply|{a}: {n} reviews without a reply', tConn: '{s} could not be read',
+  tRejected: '{a} {v} was rejected', tApproved: '{a} {v} is approved', tHalted: '{a} {v} is paused', tLive: '{a} {v} is live', tRolling: '{a} {v} is rolling out', tInReview: '{a} {v} is in review', tStars: '{a}: {n} star|{a}: {n} stars', tNew: '{a}: {n} new review|{a}: {n} new reviews', tReviews: '{a}: {n} review without a reply|{a}: {n} reviews without a reply', tConn: '{s} could not be read',
   approvedNote: 'It waits for you to release it.', rejectedNote: 'The reason is in {s}.', haltedNote: 'The rollout is stopped.', worst: 'Lowest rating: {n} stars|Lowest rating: {n} stars',
   app: 'App', store: 'Store', onWay: 'On its way', version: 'Version', last7: 'Last 7 days in', last14: 'Last 14 days', noWay: 'nothing on its way', notGiven: 'not connected',
   inStore: 'In the store now', history: 'History', share: 'Open to', created: 'Created', shareNote: '{n}% of people', wholeNote: 'everyone', playShare: 'Play does not say',
@@ -15,14 +15,14 @@ const en = {
   connect: 'Connect', connected: 'Connected', disconnect: 'Disconnect', sure: 'Disconnect {s}? Its numbers are deleted from this computer. Nothing changes in your store account.', cancel: 'Cancel', checking: 'Checking…', readOnly: 'Appano can only read. The key stays on this computer.', optional: 'optional', chooseFile: 'Choose the file', needs: 'You need: {l}',
   releases_: 'versions', reviews_: 'reviews', installs_: 'downloads', firstTitle: 'Connect your first store', firstNote: 'Appano reads your versions, reviews and downloads. It cannot change anything.', capMissing: 'needs one more field', complete: 'Fill in', save: 'Save',
   eAuth: 'the key was not accepted', ePermission: 'the key has no permission for this', eQuota: 'the store asked us to wait', eNetwork: 'no connection', eMissing: 'needs one more field', eSchema: 'the store changed its answer, Appano needs an update',
-  justNow: 'just now', min: '{n} minute|{n} minutes', hour: '{n} hour|{n} hours', day: '{n} day|{n} days', ago: '{t} ago', yesterday: 'yesterday', error: 'Something went wrong. Try again.',
+  mOpen: 'Open Appano', mQuit: 'Quit Appano', mAbout: 'About Appano', mHide: 'Hide Appano', mOthers: 'Hide Others', mAll: 'Show All', mEdit: 'Edit', mUndo: 'Undo', mRedo: 'Redo', mCut: 'Cut', mCopy: 'Copy', mPaste: 'Paste', mSelect: 'Select All', mWindow: 'Window', mSmall: 'Minimize', mClose: 'Close Window', justNow: 'just now', min: '{n} minute|{n} minutes', hour: '{n} hour|{n} hours', day: '{n} day|{n} days', ago: '{t} ago', yesterday: 'yesterday', error: 'Something went wrong. Try again.',
 };
 export type Key = keyof typeof en;
 const tr: Record<Key, string> = {
   all: 'Bütün ürünler', apps: '{n} ürün', today: 'Bugün', versions: 'Sürümler', downloads: 'İndirmeler', reviews: 'Yorumlar', connections: 'Bağlantılar',
   fresh: 'Veri: {t}', never: 'Henüz veri yok', refresh: 'Yenile', refreshing: 'Yenileniyor…', broken: '{n} bağlantı seni bekliyor', done: 'Güncel',
   waiting: 'Seni bekleyenler', nothing: 'Seni bekleyen bir şey yok.', open: 'Aç', see: 'Bak',
-  tRejected: '{a} {v} reddedildi', tApproved: '{a} {v} onaylandı', tHalted: '{a} {v} durduruldu', tReviews: '{a}: {n} cevapsız yorum', tConn: '{s} okunamadı',
+  tRejected: '{a} {v} reddedildi', tApproved: '{a} {v} onaylandı', tHalted: '{a} {v} durduruldu', tLive: '{a} {v} yayında', tRolling: '{a} {v} kademeli açılıyor', tInReview: '{a} {v} incelemeye alındı', tStars: '{a}: {n} yıldız', tNew: '{a}: {n} yeni yorum', tReviews: '{a}: {n} cevapsız yorum', tConn: '{s} okunamadı',
   approvedNote: 'Yayınlaman bekleniyor.', rejectedNote: 'Gerekçesi {s} sayfasında.', haltedNote: 'Kademeli yayın durmuş.', worst: 'En düşük puan: {n} yıldız',
   app: 'Ürün', store: 'Mağaza', onWay: 'Yoldaki sürüm', version: 'Sürüm', last7: 'Gelen son 7 gün', last14: 'Son 14 gün', noWay: 'yolda sürüm yok', notGiven: 'bağlı değil',
   inStore: 'Şu an mağazada', history: 'Geçmiş', share: 'Kime açık', created: 'Oluşturuldu', shareNote: '%{n}', wholeNote: 'herkese', playShare: 'Play söylemiyor',
@@ -34,9 +34,11 @@ const tr: Record<Key, string> = {
   connect: 'Bağla', connected: 'Bağlı', disconnect: 'Bağlantıyı kaldır', sure: '{s} bağlantısı kaldırılsın mı? Sayıları bu bilgisayardan silinir. Mağaza hesabında hiçbir şey değişmez.', cancel: 'Vazgeç', checking: 'Deneniyor…', readOnly: 'Appano yalnız okuyabilir. Anahtar bu bilgisayarda kalır.', optional: 'isteğe bağlı', chooseFile: 'Dosyayı seç', needs: 'Gerekenler: {l}',
   releases_: 'sürümler', reviews_: 'yorumlar', installs_: 'indirmeler', firstTitle: 'İlk mağazanı bağla', firstNote: 'Appano sürümlerini, yorumlarını ve indirmelerini okur. Hiçbir şeyi değiştiremez.', capMissing: 'bir alan eksik', complete: 'Tamamla', save: 'Kaydet',
   eAuth: 'anahtar kabul edilmedi', ePermission: 'anahtarın buna yetkisi yok', eQuota: 'mağaza biraz beklememizi istedi', eNetwork: 'internet bağlantısı yok', eMissing: 'bir alan eksik', eSchema: 'mağaza cevabının biçimini değiştirmiş, Appano güncellenmeli',
-  justNow: 'az önce', min: '{n} dakika', hour: '{n} saat', day: '{n} gün', ago: '{t} önce', yesterday: 'dün', error: 'Bir şey ters gitti. Yeniden dene.',
+  mOpen: 'Appano’yu Aç', mQuit: 'Appano’dan Çık', mAbout: 'Appano Hakkında', mHide: 'Appano’yu Gizle', mOthers: 'Diğerlerini Gizle', mAll: 'Tümünü Göster', mEdit: 'Düzen', mUndo: 'Geri Al', mRedo: 'Yinele', mCut: 'Kes', mCopy: 'Kopyala', mPaste: 'Yapıştır', mSelect: 'Tümünü Seç', mWindow: 'Pencere', mSmall: 'Simge Durumuna Küçült', mClose: 'Pencereyi Kapat', justNow: 'az önce', min: '{n} dakika', hour: '{n} saat', day: '{n} gün', ago: '{t} önce', yesterday: 'dün', error: 'Bir şey ters gitti. Yeniden dene.',
 };
 export const LANGS = { en, tr };
+/** Words the native menus need. src-tauri/src/main.rs asks for them by these names. */
+export const MENU = (Object.keys(en) as Key[]).filter((k) => /^m[A-Z]/.test(k)).concat('refresh');
 
 /** Connectors are written in English. Their labels and steps are translated here, a test keeps the list complete. */
 export const CONNECTOR_TR: Record<string, string> = {
@@ -46,6 +48,8 @@ export const CONNECTOR_TR: Record<string, string> = {
   'Create a new API key. For downloads it needs a role that can see sales reports.': 'Yeni bir API anahtarı oluştur. İndirmeler için satış raporlarını görebilen bir rol gerekir.',
   'Drop the .p8 file here and paste the two IDs.': 'İnen .p8 dosyasını burada seç, iki kimliği yapıştır.',
   'For downloads, add your vendor number.': 'İndirmeler için satıcı numaranı ekle.',
+  'This is not a private key file': 'Bu dosya bir anahtar dosyası değil.', 'The private key could not be read': 'Anahtar dosyası okunamadı.', 'This is not a key': 'Bu bir anahtar değil.', 'The keychain refused': 'Anahtar Zinciri izin vermedi.',
+  'This is not a service account file': 'Bu dosya bir hizmet hesabı dosyası değil.', 'Google did not accept this service account': 'Google bu hizmet hesabını kabul etmedi.', 'This key does not see any app': 'Bu anahtar hiçbir uygulamayı görmüyor.',
   'Service account file (JSON)': 'Hizmet hesabı dosyası (JSON)', 'Package name': 'Paket adı', Track: 'Yayın kanalı', 'Report address': 'Rapor adresi',
   'For example com.example.notes': 'Örneğin com.example.notes', 'Empty means production.': 'Boş bırakırsan üretim kanalı.',
   'Only for downloads. Play Console, Play apps reports, Statistics, Copy Cloud Storage URI.': 'Yalnız indirmeler için. Play Console’da rapor indirme sayfası, İstatistikler, Cloud Storage adresini kopyala.',

@@ -5,15 +5,19 @@ export type Signer = (c: Connector, secrets: Record<string, string>) => Promise<
 
 export interface HostOptions { connector: Connector; values: Record<string, string>; sign: Signer; fetch?: typeof fetch; now?: () => Date; timeoutMs?: number }
 
+/** What `field` may give: everything but the secrets. */
+export const fields = (c: Connector, values: Record<string, string>) => (key: string): string | undefined => {
+  if (c.fields.some((f) => f.secret && f.key === key)) throw new Error(`${c.id} asked for the secret field ${key}`);
+  return values[key]?.trim() || undefined;
+};
+export const reply = (name: string, status: number, text: string): Reply => ({ status, text: () => text, json() { try { return JSON.parse(text); } catch { throw new ConnectorError('schema', `${name}: the answer is not JSON`); } } });
+
 /** The only door from a connector to the network: https, GET, listed hosts, no redirects to anywhere else. */
 export function context(o: HostOptions): Context {
-  const secret = new Set(o.connector.fields.filter((f) => f.secret).map((f) => f.key)), doFetch = o.fetch ?? fetch;
+  const doFetch = o.fetch ?? fetch;
   return {
     now: o.now ?? (() => new Date()),
-    field(key) {
-      if (secret.has(key)) throw new Error(`${o.connector.id} asked for the secret field ${key}`);
-      return o.values[key]?.trim() || undefined;
-    },
+    field: fields(o.connector, o.values),
     async get(url, query): Promise<Reply> {
       const u = new URL(url);
       if (u.protocol !== 'https:' || !o.connector.hosts.includes(u.hostname) || u.username || u.port) throw new Error(`${o.connector.id} may not talk to ${u.host}`);
@@ -26,7 +30,7 @@ export function context(o: HostOptions): Context {
       if (body[0] === 0x1f && body[1] === 0x8b) body = new Uint8Array(await new Response(new Blob([body as BlobPart]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
       // Google Play writes its report files in UTF-16.
       const text = new TextDecoder(body[0] === 0xff && body[1] === 0xfe ? 'utf-16le' : 'utf-8').decode(body);
-      return { status: r.status, text: () => text, json() { try { return JSON.parse(text); } catch { throw new ConnectorError('schema', `${o.connector.name}: the answer is not JSON`); } } };
+      return reply(o.connector.name, r.status, text);
     },
   };
 }

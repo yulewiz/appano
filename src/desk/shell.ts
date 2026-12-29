@@ -1,0 +1,42 @@
+// The desk inside the desktop app. The native side (src-tauri) holds the database file, the secrets and the network. This
+// file only passes the questions on, the rules are the same ones the local server uses.
+import { migrate, type Db } from '../core/db.ts';
+import { ConnectorError, type Connector, type Context } from '../core/types.ts';
+import { fields, reply } from '../host/context.ts';
+import { api, type Ask, type Desk } from './api.ts';
+
+interface Native { core: { invoke<T>(cmd: string, args?: object): Promise<T> }; event: { listen(name: string, f: () => void): Promise<unknown> } }
+const { core, event } = (globalThis as unknown as { __TAURI__: Native }).__TAURI__;
+
+/** Trouble from the native side is the same trouble the connectors know. */
+const door = <T>(cmd: string, args: object): Promise<T> => core.invoke<T>(cmd, args).catch((e) => { throw e && typeof e === 'object' && 'trouble' in e ? new ConnectorError(e.trouble, e.message) : new Error(String(e)); });
+
+const context = (c: Connector, values: Record<string, string>, who: { source: number } | { attempt: number }): Context => ({
+  now: () => new Date(),
+  field: fields(c, values),
+  async get(url, query) {
+    const u = new URL(url);
+    for (const [k, v] of Object.entries(query ?? {})) u.searchParams.set(k, v);
+    const r = await door<{ status: number; body: string }>('door_get', { ...who, url: u.href });
+    return reply(c.name, r.status, r.body);
+  },
+});
+
+const db: Db = { run: (...line) => core.invoke('db_batch', { list: [line] }), all: (...line) => core.invoke('db_all', { line }), batch: (list) => core.invoke('db_batch', { list }) };
+const desk: Desk = {
+  db,
+  async saved(s, c) { await door('door_open', { source: s.id, connector: c.id, fields: s.fields }); return context(c, s.fields, { source: s.id }); },
+  async attempt(c, values) {
+    const attempt = await door<number>('door_try', { connector: c.id, values });
+    return { ctx: context(c, values, { attempt }), keep: (source) => door('door_keep', { attempt, source }) };
+  },
+  forget: (source, c) => door('door_forget', { source, connector: c.id }),
+};
+
+export async function start(on: { refresh(force: boolean): void; words: Record<string, string> }): Promise<{ ask: Ask; notify(title: string, body: string): void }> {
+  await migrate(db);
+  await event.listen('tick', () => on.refresh(false)); await event.listen('refresh', () => on.refresh(true));
+  void core.invoke('menus', { words: on.words });
+  document.addEventListener('click', (e) => { const a = (e.target as Element).closest<HTMLAnchorElement>('a[target=_blank]'); if (a) { e.preventDefault(); void core.invoke('open_page', { url: a.href }); } });
+  return { ask: api(desk), notify: (title, body) => void core.invoke('notify', { title, body }) };
+}

@@ -1,0 +1,37 @@
+[
+  {
+    "id": "app-store-connect",
+    "name": "App Store Connect",
+    "hosts": [
+      "api.appstoreconnect.apple.com"
+    ],
+    "auth": {
+      "type": "app-store-connect",
+      "keyId": "keyId",
+      "issuerId": "issuerId",
+      "privateKey": "privateKey"
+    },
+    "secrets": [
+      "privateKey"
+    ]
+  },
+  {
+    "id": "google-play",
+    "name": "Google Play",
+    "hosts": [
+      "androidpublisher.googleapis.com",
+      "storage.googleapis.com"
+    ],
+    "auth": {
+      "type": "google-service-account",
+      "json": "serviceAccount",
+      "scopes": [
+        "https://www.googleapis.com/auth/androidpublisher",
+        "https://www.googleapis.com/auth/devstorage.read_only"
+      ]
+    },
+    "secrets": [
+      "serviceAccount"
+    ]
+  }
+]
