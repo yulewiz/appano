@@ -1,6 +1,6 @@
 {
   "name": "appano",
-  "version": "0.0.1",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -17,7 +17,7 @@
     "add": "node tools/add.ts",
     "build": "node tools/build.ts",
     "app": "tauri dev",
-    "bundle": "CI=true tauri build --bundles app",
+    "bundle": ". tools/paths.sh && CI=true tauri build --bundles app",
     "test:native": "cargo test --manifest-path src-tauri/Cargo.toml"
   },
   "devDependencies": {

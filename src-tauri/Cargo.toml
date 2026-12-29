@@ -1,6 +1,6 @@
 [package]
 name = "appano"
-version = "0.0.1"
+version = "1.0.0"
 description = "Every app you ship, on one board"
 license = "MIT"
 edition = "2024"
@@ -14,7 +14,6 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
 base64 = "0.22"
 flate2 = "1"
 keyring = { version = "3", features = ["apple-native", "windows-native"] }
@@ -24,7 +23,21 @@ serde_json = "1"
 tauri = { version = "2", features = ["tray-icon", "image-png"] }
 tauri-plugin-notification = "2"
 tauri-plugin-opener = "2"
+
+# Apple's own cryptography on Apple systems: nothing to declare for the App Store, and the certificates the user trusts.
+[target.'cfg(target_vendor = "apple")'.dependencies]
+core-foundation = "0.10"
+security-framework = "3"
+security-framework-sys = "2"
+ureq = { version = "3", default-features = false, features = ["native-tls-no-default", "json"] }
+
+[target.'cfg(not(target_vendor = "apple"))'.dependencies]
+aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
 ureq = { version = "3", default-features = false, features = ["rustls", "json"] }
+
+# The tests check the signatures with another library than the one that made them.
+[dev-dependencies]
+aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }
 
 # Only for trying the app without hands, see src/peek.rs.
 [features]

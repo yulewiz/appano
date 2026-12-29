@@ -3,6 +3,7 @@
 mod door;
 #[cfg(all(feature = "peek", target_os = "macos"))]
 mod peek;
+mod sign;
 mod store;
 
 use door::{Door, Reply, Trouble, Values, Who};

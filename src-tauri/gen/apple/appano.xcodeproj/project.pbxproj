@@ -19,6 +19,7 @@
 		A7F56E20B8C90F554CF077F3 /* CoreGraphics.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 24BA4ACF9F666CB0A295AEEE /* CoreGraphics.framework */; };
 		C60158173F450FEC706E30FE /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 2A869607F08B91AC00BF8A60 /* LaunchScreen.storyboard */; };
 		C779803BC20B1121C4776AF1 /* MetalKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 148BA5BA1B966F96524B4CD9 /* MetalKit.framework */; };
+		E5CF11697650A2BF0945194B /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 2FFD7DD27DFD242B278F382C /* PrivacyInfo.xcprivacy */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -33,6 +34,7 @@
 		24BA4ACF9F666CB0A295AEEE /* CoreGraphics.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreGraphics.framework; path = System/Library/Frameworks/CoreGraphics.framework; sourceTree = SDKROOT; };
 		2A869607F08B91AC00BF8A60 /* LaunchScreen.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = LaunchScreen.storyboard; sourceTree = "<group>"; };
 		2F7762F77843FD9640950A93 /* store.rs */ = {isa = PBXFileReference; path = store.rs; sourceTree = "<group>"; };
+		2FFD7DD27DFD242B278F382C /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		56F22B1B95F030FFC8F8E71E /* lib.rs */ = {isa = PBXFileReference; path = lib.rs; sourceTree = "<group>"; };
 		5AF0BEF5871B13ECF9FDA5B4 /* appano_iOS.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = appano_iOS.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		65AD5F0896E7CC5D6B4487D6 /* bindings.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = bindings.h; sourceTree = "<group>"; };
@@ -42,6 +44,7 @@
 		A86813B461E57748D6512688 /* UIKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UIKit.framework; path = System/Library/Frameworks/UIKit.framework; sourceTree = SDKROOT; };
 		B9B8BCF156A9088640F7E593 /* assets */ = {isa = PBXFileReference; lastKnownFileType = folder; path = assets; sourceTree = SOURCE_ROOT; };
 		D79B476BAAACDE2FD9C2B12A /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		DDD63B2AED8AA52CE0B1E672 /* sign.rs */ = {isa = PBXFileReference; path = sign.rs; sourceTree = "<group>"; };
 		FC94E2C896238016A83550BA /* main.rs */ = {isa = PBXFileReference; path = main.rs; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -92,6 +95,7 @@
 			children = (
 				68023D49160E312C909773D5 /* appano_iOS.entitlements */,
 				193D89C968E45C69B760432D /* Info.plist */,
+				2FFD7DD27DFD242B278F382C /* PrivacyInfo.xcprivacy */,
 			);
 			path = appano_iOS;
 			sourceTree = "<group>";
@@ -143,6 +147,7 @@
 				56F22B1B95F030FFC8F8E71E /* lib.rs */,
 				FC94E2C896238016A83550BA /* main.rs */,
 				07A38B9E9324A5C8F7EA6423 /* peek.rs */,
+				DDD63B2AED8AA52CE0B1E672 /* sign.rs */,
 				2F7762F77843FD9640950A93 /* store.rs */,
 			);
 			name = src;
@@ -154,6 +159,20 @@
 			children = (
 			);
 			path = Externals;
+			sourceTree = "<group>";
+		};
+		"TEMP_80AC2D07-23BA-4E91-962E-BE1E46903BC3" /* x86_64 */ = {
+			isa = PBXGroup;
+			children = (
+			);
+			path = x86_64;
+			sourceTree = "<group>";
+		};
+		"TEMP_ED02BD57-D799-4514-B5F4-017D83986FB6" /* arm64 */ = {
+			isa = PBXGroup;
+			children = (
+			);
+			path = arm64;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -216,6 +235,7 @@
 			files = (
 				6CA39E1E9FCAFAC5DA798D0F /* Assets.xcassets in Resources */,
 				C60158173F450FEC706E30FE /* LaunchScreen.storyboard in Resources */,
+				E5CF11697650A2BF0945194B /* PrivacyInfo.xcprivacy in Resources */,
 				2E32F4354FB9F25C40DF9CBE /* assets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -347,7 +367,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = app.appano;
 				PRODUCT_NAME = Appano;
 				SDKROOT = iphoneos;
-				TARGETED_DEVICE_FAMILY = "1,2";
+				TARGETED_DEVICE_FAMILY = 1;
 				VALID_ARCHS = arm64;
 			};
 			name = release;
@@ -434,7 +454,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = app.appano;
 				PRODUCT_NAME = Appano;
 				SDKROOT = iphoneos;
-				TARGETED_DEVICE_FAMILY = "1,2";
+				TARGETED_DEVICE_FAMILY = 1;
 				VALID_ARCHS = arm64;
 			};
 			name = debug;

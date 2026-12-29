@@ -1,7 +1,7 @@
 //! The only way from Appano to a store: https, GET, the hosts a connector lists, no redirects. It holds the secrets and
 //! signs every request, so the window and the connectors never see one again after it was typed in. src/host does the same
 //! on Node, the tests of both sides check the same promises.
-use aws_lc_rs::{rand::SystemRandom, signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, RSA_PKCS1_SHA256, RsaKeyPair}};
+use crate::sign::{self, sign};
 use base64::{Engine, engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD}};
 use flate2::read::GzDecoder;
 use serde::{Deserialize, Serialize};
@@ -87,16 +87,8 @@ fn jwt(alg: &str, head: Value, claims: Value, key: &str) -> Result<String, Troub
     let mut h = json!({ "alg": alg, "typ": "JWT" });
     h.as_object_mut().unwrap().extend(head.as_object().unwrap().clone());
     let text = format!("{}.{}", b64(h.to_string()), b64(claims.to_string()));
-    let (der, rng, no) = (pem(key)?, SystemRandom::new(), || trouble("auth", "The private key could not be read"));
-    let sig = if alg == "ES256" {
-        let k = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &der).map_err(|_| no())?;
-        k.sign(&rng, text.as_bytes()).map_err(|_| no())?.as_ref().to_vec()
-    } else {
-        let k = RsaKeyPair::from_pkcs8(&der).map_err(|_| no())?;
-        let mut s = vec![0; k.public_modulus_len()];
-        k.sign(&RSA_PKCS1_SHA256, &rng, text.as_bytes(), &mut s).map_err(|_| no())?;
-        s
-    };
+    let kind = if alg == "ES256" { sign::Kind::Es256 } else { sign::Kind::Rs256 };
+    let sig = sign(kind, &pem(key)?, text.as_bytes()).ok_or_else(|| trouble("auth", "The private key could not be read"))?;
     Ok(format!("{text}.{}", b64(sig)))
 }
 
@@ -145,9 +137,18 @@ fn from_file(path: &str) -> String {
     std::fs::read_to_string(p).unwrap_or_default()
 }
 
+/// Apple's own connection security on Apple systems, rustls everywhere else.
+fn tls() -> ureq::tls::TlsConfig {
+    #[cfg(target_vendor = "apple")]
+    return ureq::tls::TlsConfig::builder().provider(ureq::tls::TlsProvider::NativeTls).root_certs(ureq::tls::RootCerts::PlatformVerifier).build();
+    #[cfg(not(target_vendor = "apple"))]
+    ureq::tls::TlsConfig::default()
+}
+
 impl Door {
     pub fn new() -> Self {
         let agent = ureq::Agent::config_builder()
+            .tls_config(tls())
             .https_only(true)
             .http_status_as_error(false)
             .max_redirects(0)
@@ -257,7 +258,7 @@ impl Door {
 mod tests {
     use super::*;
     use flate2::{Compression, write::GzEncoder};
-    use aws_lc_rs::signature::{ECDSA_P256_SHA256_FIXED, KeyPair, RSA_PKCS1_2048_8192_SHA256, UnparsedPublicKey};
+    use aws_lc_rs::{rand::SystemRandom, signature::{ECDSA_P256_SHA256_FIXED, ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair, RSA_PKCS1_2048_8192_SHA256, RsaKeyPair, UnparsedPublicKey}};
     use std::{io::Write, process::Command};
 
     fn file(der: &[u8]) -> String {
