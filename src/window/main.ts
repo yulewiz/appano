@@ -56,6 +56,7 @@ let toasted = 0;
 const toast = (s: string) => { const x = el('toast'); clearTimeout(toasted); x.hidePopover(); x.textContent = s; x.showPopover(); toasted = setTimeout(() => x.hidePopover(), 3500) as unknown as number; };
 /** The app's own icon, or its first letter until a store gives one. */
 const face = (id: number): string => { const i = iconOf(data, id); return i ? `<img src="${esc(i)}" alt="">` : esc([...appName(id)][0]?.toLocaleUpperCase(lang)); };
+const PRIVACY = 'https://ayberkbgln.github.io/appano/privacy.html';
 const tile = (id: number) => `<div class="tile" aria-hidden="true">${face(id)}</div>`;
 const appName = (id: number) => data.apps.find((a) => a.id === id)?.name ?? '';
 const keyOf = (l: VersionLine): string => [l.release.store, l.release.productId, l.release.platform, l.release.version].join('|');
@@ -159,7 +160,7 @@ ${data.products.some((p) => p.store === 'google-play') ? `<p class="note" style=
     if (data.demo) return { body: '' };
     const look = !data.sources.length && madeUp ? `<div class="line" style="margin:0 0 26px"><button class="btn soft" data-demo="on">${t('demoTry')}</button></div>` : '';
     const hand = phone() ? `<div class="line" style="margin:0 0 12px"><button class="btn${data.sources.length ? ' soft' : ''}" data-hand="in">${t('handIn')}</button></div>` : platform === 'macos' && data.sources.length ? `<div class="line" style="margin:0 0 26px"><button class="btn soft" data-hand="over">${t('handOver')}</button></div>` : '';
-    return { body: `${hand}${look}${bellPart()}${data.sources.length ? `<h2>${t('connected')}</h2><ul class="links">${data.sources.map(source).join('')}</ul>` : ''}<h2>${t('connect')}</h2><ul class="links">${data.kinds.map((k) => `<li><div><b>${esc(k.name)}</b><p class="note">${t('needs', { l: k.fields.filter((f) => !f.optional).map((f) => conn(f.label)).join(', ') })}</p></div><button class="btn" data-connect="${k.id}">${t('connect')}</button><div class="can">${k.capabilities.map((c) => `<span class="off">${t(`${c}_` as Key)}</span>`).join('')}</div></li>`).join('')}</ul><p class="note" style="margin-top:18px">${t('readOnly')}</p>` };
+    return { body: `${hand}${look}${bellPart()}${data.sources.length ? `<h2>${t('connected')}</h2><ul class="links">${data.sources.map(source).join('')}</ul>` : ''}<h2>${t('connect')}</h2><ul class="links">${data.kinds.map((k) => `<li><div><b>${esc(k.name)}</b><p class="note">${t('needs', { l: k.fields.filter((f) => !f.optional).map((f) => conn(f.label)).join(', ') })}</p></div><button class="btn" data-connect="${k.id}">${t('connect')}</button><div class="can">${k.capabilities.map((c) => `<span class="off">${t(`${c}_` as Key)}</span>`).join('')}</div></li>`).join('')}</ul><p class="note" style="margin-top:18px">${t('readOnly')} <a target="_blank" rel="noreferrer" href="${PRIVACY}">${t('privacy')}</a></p>` };
   },
 };
 

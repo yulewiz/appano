@@ -185,11 +185,12 @@ fn arrived(app: &AppHandle, urls: &[Url]) {
     if any { let _ = app.emit("handed", ()); }
 }
 
-/// Pages of the stores open in the user's browser, nothing else does.
+/// Pages of the stores and the privacy page of Appano open in the user's browser, nothing else does.
 #[tauri::command(async)]
 fn open_page(app: AppHandle, url: String) -> Result<(), String> {
     let u = Url::parse(&url).map_err(|e| e.to_string())?;
-    if u.scheme() != "https" || !matches!(u.host_str(), Some("appstoreconnect.apple.com" | "play.google.com")) {
+    let own = url == "https://ayberkbgln.github.io/appano/privacy.html";
+    if !own && (u.scheme() != "https" || !matches!(u.host_str(), Some("appstoreconnect.apple.com" | "play.google.com"))) {
         return Err("Appano does not open this address".into());
     }
     app.opener().open_url(u.as_str(), None::<&str>).map_err(|e| e.to_string())
