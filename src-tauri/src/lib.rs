@@ -1,5 +1,7 @@
 //! The native half of Appano: a window, the database file, the door to the stores, the menu bar. What to ask a store and
 //! what to show is decided in src/, in TypeScript.
+#[cfg(any(target_os = "ios", all(test, target_os = "macos")))]
+mod alone;
 mod door;
 mod hand;
 #[cfg(all(feature = "peek", target_os = "macos"))]
@@ -7,6 +9,8 @@ mod peek;
 mod sign;
 mod vault;
 mod store;
+#[cfg(target_os = "ios")]
+mod wake;
 
 use door::{Door, Received, Reply, Trouble, Values, Who};
 use serde_json::{Map, Value};
@@ -15,6 +19,7 @@ use store::Store;
 use tauri::{AppHandle, Emitter, Manager, State, Url, WebviewUrl, WebviewWindowBuilder};
 #[cfg(desktop)]
 use tauri::{image::Image, menu::{MenuBuilder, MenuItemBuilder, SubmenuBuilder}, tray::TrayIconBuilder};
+#[cfg(desktop)]
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 
@@ -181,9 +186,27 @@ fn platform() -> &'static str {
     std::env::consts::OS
 }
 
+#[cfg(desktop)]
 #[tauri::command]
 fn notify(app: AppHandle, title: String, body: String) -> Result<(), String> {
     app.notification().builder().title(title).body(body).show().map_err(|e| e.to_string())
+}
+/// On a phone src/wake.rs speaks.
+#[cfg(mobile)]
+#[tauri::command]
+fn notify() {}
+
+/// News while Appano is closed. Only a phone has to be asked, a computer keeps Appano running.
+#[tauri::command]
+#[cfg_attr(not(target_os = "ios"), allow(unused_variables))]
+async fn ring(app: AppHandle, how: String) -> Option<Value> {
+    #[cfg(target_os = "ios")]
+    {
+        if how == "settings" { let _ = app.opener().open_url("app-settings:", None::<&str>); }
+        return tauri::async_runtime::spawn_blocking(move || wake::bell(&app, &how)).await.ok();
+    }
+    #[cfg(not(target_os = "ios"))]
+    None
 }
 
 /// The menu bar icon and, on the Mac, the menus. The window calls this once it knows the language; the words are in
@@ -232,10 +255,14 @@ fn data_file(app: &AppHandle) -> tauri::Result<PathBuf> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let app = tauri::Builder::default()
-        .plugin(tauri_plugin_notification::init())
+    #[cfg(target_os = "ios")]
+    wake::register();
+    let app = tauri::Builder::default();
+    #[cfg(desktop)]
+    let app = app.plugin(tauri_plugin_notification::init());
+    let app = app
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![db_all, db_batch, door_try, door_keep, door_open, door_forget, door_get, open_page, platform, notify, menus, hand_over, hand_send, hand_waiting, hand_in])
+        .invoke_handler(tauri::generate_handler![db_all, db_batch, door_try, door_keep, door_open, door_forget, door_get, open_page, platform, notify, ring, menus, hand_over, hand_send, hand_waiting, hand_in])
         .setup(|app| {
             app.manage(Stores { own: Store::open(&data_file(app.handle())?)?, demo: Store::memory()? });
             app.manage(Arc::new(Door::new()));

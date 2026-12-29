@@ -5,10 +5,13 @@ import { news } from '../core/news.ts';
 import { since } from '../core/since.ts';
 import { ConnectorError, type Field } from '../core/types.ts';
 import type { Ask } from '../desk/api.ts';
+import type { Bell } from '../desk/shell.ts';
 import { byVersion, countries, iconOf, dayOf, days, downloads, freshness, IN_STORE, inStore, lines, onTheWay, reviews, shift, sum, tasks, type Board, type Series, type VersionLine } from '../core/views.ts';
 import { card, outNow, released, releaseDays, usualReview } from '../core/card.ts';
 import { notes, page as cardPage, picture, type CardLook } from './card.ts';
 import { draw, type ChartInput } from './chart.ts';
+import { codeTyped } from './code.ts';
+import { STATE_SAID, storeName, teller } from './said.ts';
 import { LANGS, MENU, speaker, type Key, type Lang } from './text.ts';
 
 interface Kind { id: string; name: string; fields: Field[]; steps: string[]; capabilities: string[] }
@@ -18,10 +21,10 @@ type Page = 'today' | 'versions' | 'downloads' | 'reviews' | 'connections';
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T, token = document.querySelector<HTMLMetaElement>('meta[name=appano]')!.content;
 const esc = (s: unknown): string => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const lang: Lang = ((navigator.languages ?? [navigator.language]).map((l) => l.slice(0, 2)).find((l) => l in LANGS) ?? 'en') as Lang;
-const say = speaker(lang), { t, num, date, place, conn } = say;
+const say = speaker(lang), { t, num, date, place, conn } = say, { said, told } = teller(say);
 document.documentElement.lang = lang;
 
-const STORE: Record<string, string> = { 'app-store': 'App Store', 'google-play': 'Google Play' }, storeName = (s: string) => STORE[s] ?? s;
+
 const HOME: Record<string, string> = { 'app-store': 'https://appstoreconnect.apple.com/apps', 'google-play': 'https://play.google.com/console' };
 const see = { app: null as number | null, page: 'today' as Page, span: 30, store: '', country: '', previous: false, stars: '' as '' | 'open' | 'all' | 'low' | 'changed', review: '' };
 let data: Data, busy = false, charts: { id: string; input: ChartInput }[] = [];
@@ -41,7 +44,7 @@ let ask: Ask = async (path, body) => {
 };
 /** What went wrong, in the user's language. */
 const why = (e: unknown): string => { if (!(e instanceof ConnectorError)) return t('error'); const x = conn(e.message); if (lang === 'en' || x !== e.message) return x; const w = trouble(e.trouble); return `${w[0].toLocaleUpperCase(lang)}${w.slice(1)}.`; };
-let notify: ((title: string, body: string) => void) | null = null, own: Ask | null = null, platform = '', madeUp: (() => Promise<Ask>) | null = null;
+let notify: ((title: string, body: string) => void) | null = null, own: Ask | null = null, platform = '', bell: Bell | null = null, ring: ((how: 'look' | 'ask' | 'settings') => Promise<Bell | null>) | null = null, madeUp: (() => Promise<Ask>) | null = null;
 /** Goes to the made up apps or back to the user's own. */
 async function demo(on: boolean): Promise<void> {
   if (!own || !madeUp) return;
@@ -85,12 +88,9 @@ const whyEmpty = () => t(data.syncs.some((y) => y.capability === 'installs') && 
 const empty = (b: string, p: string) => `<div class="empty">${icon(ICON.connections, 34)}<b>${b}</b><p>${p}</p><button class="btn" data-page="connections">${t('connections')}</button></div>`;
 const seg = () => `<div class="seg" role="group">${[7, 30, 90].map((n) => `<button data-span="${n}" aria-pressed="${see.span === n}">${t('days', { n })}</button>`).join('')}</div>`;
 
-/** A small thing worth a smile, in one line. */
-const said = (m: Moment): string => (m.kind === 'place' ? t('mPlace', { p: place(m.country) }) : m.kind === 'review' ? t('mReview', { p: place(m.country) }) : t(({ total: 'mTotal', week: 'mWeek', day: 'mDay' } as const)[m.kind], { n: m.count }));
 /** The little sign in front of it: the country, the number, or what kind of record. */
 const plate = (m: Moment): string => { const x = m.kind === 'place' ? m.country.slice(0, 3) : m.kind === 'total' ? num(m.count) : m.kind === 'review' ? '★' : ''; return `<i class="plate" aria-hidden="true"${x.length > 2 ? ` data-long="${x.length}"` : ''}>${x ? esc(x) : icon(m.kind === 'week' ? '<path d="M4 20V13M9.3 20V9M14.7 20V11M20 20V4"/>' : '<path d="M12 20V5M6 11l6-6 6 6"/>', 22)}</i>`; };
 const range = (a: string, b: string): string => (a === b ? date(a) : `${date(a)} – ${date(b)}`);
-const STATE_SAID = { in_review: 'tInReview', rejected: 'tRejected', approved: 'tApproved', live: 'tLive', rolling_out: 'tRolling', halted: 'tHalted' } as Record<string, Key>;
 /** What came while the user was away. Nothing on the very first visit. */
 function away(): string {
   const s = since(data, see.app); if (!s) return '';
@@ -164,8 +164,8 @@ ${data.products.some((p) => p.store === 'google-play') ? `<p class="note" style=
     const source = (s: Data['sources'][number]) => { const k = data.kinds.find((x) => x.id === s.connector), own = data.products.filter((p) => p.sourceId === s.id), gap = data.syncs.some((y) => y.trouble === 'missing' && own.some((p) => p.id === y.productId && p.store === y.store)); return `<li><div><b>${esc(k?.name ?? s.connector)}</b><p class="note">${own.map((p) => esc(p.name)).join(', ')}</p></div><div class="line" style="margin:0">${k?.fields.some((f) => f.optional) ? `<button class="btn${gap ? '' : ' soft'}" data-fill="${s.id}">${t(gap ? 'complete' : 'edit')}</button>` : ''}<button class="btn soft" data-drop="${s.id}">${t('disconnect')}</button></div><div class="can">${(k?.capabilities ?? []).map((c) => { const x = data.syncs.find((y) => y.capability === c && own.some((p) => p.id === y.productId && p.store === y.store)), name = t(`${c}_` as Key); return !x ? `<span class="off">${name}</span>` : x.trouble === 'missing' ? `<span class="off">${name}, ${t('capMissing')}</span>` : x.trouble ? `<span class="bad">${name}: ${trouble(x.trouble)}</span>` : `<span>${name}, ${say.ago(x.okAt!, data.now)}</span>`; }).join('')}</div>${s.connector === 'google-play' && data.syncs.some((y) => y.capability === 'installs' && y.trouble === 'permission' && own.some((p) => p.id === y.productId && p.store === y.store)) ? `<p class="note" style="grid-column:1/-1">${t('playRight')}</p>` : ''}</li>`; };
     if (data.demo) return { body: '' };
     const look = !data.sources.length && madeUp ? `<div class="line" style="margin:0 0 26px"><button class="btn soft" data-demo="on">${t('demoTry')}</button></div>` : '';
-    const phone = platform === 'ios' || platform === 'android', hand = phone ? `<div class="line" style="margin:0 0 12px"><button class="btn" data-hand="in">${t('handIn')}</button></div>` : platform === 'macos' && data.sources.length ? `<div class="line" style="margin:0 0 26px"><button class="btn soft" data-hand="over">${t('handOver')}</button></div>` : '';
-    return { body: `${hand}${look}${data.sources.length ? `<h2>${t('connected')}</h2><ul class="links">${data.sources.map(source).join('')}</ul>` : ''}<h2>${t('connect')}</h2><ul class="links">${data.kinds.map((k) => `<li><div><b>${esc(k.name)}</b><p class="note">${t('needs', { l: k.fields.filter((f) => !f.optional).map((f) => conn(f.label)).join(', ') })}</p></div><button class="btn" data-connect="${k.id}">${t('connect')}</button><div class="can">${k.capabilities.map((c) => `<span class="off">${t(`${c}_` as Key)}</span>`).join('')}</div></li>`).join('')}</ul><p class="note" style="margin-top:18px">${t('readOnly')}</p>` };
+    const hand = phone() ? `<div class="line" style="margin:0 0 12px"><button class="btn${data.sources.length ? ' soft' : ''}" data-hand="in">${t('handIn')}</button></div>` : platform === 'macos' && data.sources.length ? `<div class="line" style="margin:0 0 26px"><button class="btn soft" data-hand="over">${t('handOver')}</button></div>` : '';
+    return { body: `${hand}${look}${bellPart()}${data.sources.length ? `<h2>${t('connected')}</h2><ul class="links">${data.sources.map(source).join('')}</ul>` : ''}<h2>${t('connect')}</h2><ul class="links">${data.kinds.map((k) => `<li><div><b>${esc(k.name)}</b><p class="note">${t('needs', { l: k.fields.filter((f) => !f.optional).map((f) => conn(f.label)).join(', ') })}</p></div><button class="btn" data-connect="${k.id}">${t('connect')}</button><div class="can">${k.capabilities.map((c) => `<span class="off">${t(`${c}_` as Key)}</span>`).join('')}</div></li>`).join('')}</ul><p class="note" style="margin-top:18px">${t('readOnly')}</p>` };
   },
 };
 
@@ -178,13 +178,31 @@ function render(): void {
   document.documentElement.classList.toggle('empty-board', !data.sources.length);
   el('nav').innerHTML = `<header><b>${see.app === null ? t('all') : esc(appName(see.app))}</b><span>${see.app === null ? t('apps', { n: data.apps.length }) : ''}</span></header>${data.sources.length ? PAGES.map(link).join('') : ''}<div class="low">${link('connections')}</div>`;
   el('main').innerHTML = `<div><div class="head"><div class="sign">${icon(ICON[page], 30)}</div><h1>${data.sources.length ? t(page) : t('firstTitle')}</h1>${tools ?? ''}</div>
-<div class="fresh">${data.sources.length ? `<span>${f.oldest ? t('fresh', { t: say.ago(f.oldest, data.now) }) : t('never')}</span><button id="refresh" ${busy ? 'disabled' : ''}>${t(busy ? 'refreshing' : 'refresh')}</button>${f.broken.length && page !== 'connections' ? `<button class="bad" data-page="connections">${t('broken', { n: f.broken.length })}</button>` : ''}` : `<span>${t('firstNote')}</span>`}</div>${data.demo ? `<div class="made"><span>${t('demoNote')}</span><button class="btn" data-demo="off">${t('demoLeave')}</button></div>` : ''}${body}</div>`;
+<div class="fresh">${data.sources.length ? `<span>${f.oldest ? t('fresh', { t: say.ago(f.oldest, data.now) }) : t('never')}</span><button id="refresh" ${busy ? 'disabled' : ''}>${t(busy ? 'refreshing' : 'refresh')}</button>${f.broken.length && page !== 'connections' ? `<button class="bad" data-page="connections">${t('broken', { n: f.broken.length })}</button>` : ''}` : `<span>${t('firstNote')}</span>`}</div>${page === 'today' ? bellAsk() : ''}${data.demo ? `<div class="made"><span>${t('demoNote')}</span><button class="btn" data-demo="off">${t('demoLeave')}</button></div>` : ''}${body}</div>`;
   for (const c of charts) draw(el(c.id), c.input);
 }
 
+const phone = (): boolean => platform === 'ios' || platform === 'android';
+const NO_BELL = 'appano.noBell';
+/** News while Appano is closed: whether the phone lets it speak, and when it last looked. */
+async function rings(how: 'look' | 'ask' | 'settings' | 'no'): Promise<void> {
+  if (how === 'no') localStorage.setItem(NO_BELL, '1'); else if (ring) bell = await ring(how);
+  if (data) render();
+}
+/** Asked once on the first page, after there is something to tell. It stays on the connections page. */
+const bellAsk = (): string => (bell?.state === 'ask' && data.sources.length && !data.demo && !localStorage.getItem(NO_BELL) ? `<div class="made bell"><span>${t('bellAsk')}</span><div><button class="btn" data-bell="ask">${t('bellYes')}</button><button class="btn quiet" data-bell="no">${t('bellNo')}</button></div></div>` : '');
+function bellPart(): string {
+  if (!bell || !data.sources.length) return '';
+  const [note, button] = bell.state === 'ask' ? [t('bellNote'), `<button class="btn" data-bell="ask">${t('bellYes')}</button>`] : bell.state === 'off' ? [t('bellOff'), `<button class="btn soft" data-bell="settings">${t('bellSettings')}</button>`]
+    : bell.may ? [`${t('bellOn')} ${bell.at ? t('bellAt', { t: say.ago(new Date(bell.at).toISOString(), new Date().toISOString()) }) : t('bellNever')}`, ''] : [t('bellMay'), `<button class="btn soft" data-bell="settings">${t('bellSettings')}</button>`];
+  return `<h2>${t('bellTitle')}</h2><ul class="links bells"><li><p class="note">${note}</p>${button}</li></ul>`;
+}
+
 async function load(): Promise<void> { data = await ask('/api/board'); render(); }
+/** A phone that has put Appano away: there the native side looks for news, see src/desk/alone.ts. */
+const asleep = (): boolean => phone() && document.hidden;
 async function refresh(force: boolean): Promise<void> {
-  if (busy) return;
+  if (busy || (asleep() && !force)) return;
   busy = true; render();
   const before = data;
   try { await ask('/api/sync', { force }); if (force) toast(t('done')); } catch (e) { toast(why(e)); }
@@ -193,14 +211,7 @@ async function refresh(force: boolean): Promise<void> {
 }
 /** Says once what changed since the last look. */
 function tell(before: Data): void {
-  const NOTE = { rejected: 'rejectedNote', approved: 'approvedNote', halted: 'haltedNote' } as Record<string, Key>;
-  if (notify) for (const x of news(before, data)) {
-    if (x.kind === 'state') notify(t(STATE_SAID[x.state], { a: x.app, v: x.version }), `${storeName(x.store)}${NOTE[x.state] ? `. ${t(NOTE[x.state], { s: storeName(x.store) })}` : ''}`);
-    else if (x.kind === 'reviews') notify(t('tNew', { a: x.app, n: x.count }), t('worst', { n: x.worst }));
-    else if (x.kind === 'moment') notify(said(x.moment), `${x.app}, ${storeName(x.moment.store)}`);
-    else if (x.kind === 'changed') notify(t('tChanged', { a: x.app }), `${x.was === x.review.rating ? t('wordsTo', { y: x.was }) : t('starsTo', { x: x.was, y: x.review.rating })}. ${x.review.body}`.slice(0, 180));
-    else notify(t('tStars', { a: x.app, n: x.review.rating }), `${x.review.title ? `${x.review.title}: ` : ''}${x.review.body}`.slice(0, 180));
-  }
+  if (notify) for (const x of news(before, data)) { const { title, body } = told(x); notify(title, body); }
 }
 
 const field = (f: Field): string => `<label for="f-${f.key}">${esc(conn(f.label))}${f.optional ? ` <span class="note">${t('optional')}</span>` : ''}</label><input id="f-${f.key}" name="${f.key}" ${f.kind === 'file' ? 'type="file"' : 'type="text" autocomplete="off" spellcheck="false"'} ${f.optional ? '' : 'required'}>${f.help ? `<p class="note">${esc(conn(f.help))}</p>` : ''}`;
@@ -243,8 +254,10 @@ async function send(anyway = false): Promise<void> {
 /** On the phone. `here`: the system already gave us the file. */
 function receive(here: boolean): void {
   const d = el<HTMLDialogElement>('dialog'); if (d.open) d.close();
-  d.className = ''; d.innerHTML = `<h2 id="dialog-title">${t('handIn')}</h2><p>${t(here ? 'handInHere' : 'handInHow')}</p><form>${here ? '' : `<label for="f-file">${t('handFile')}</label><input id="f-file" type="file" required>`}<label for="f-code">${t('handCode')}</label><input id="f-code" class="codein" type="text" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="20" placeholder="ABCD-EFGH-JKLM" required><p class="bad" role="alert"></p><div class="line"><button class="btn">${t('handGo')}</button><button class="btn soft" type="button" data-close>${t('cancel')}</button></div></form>`;
+  d.className = ''; d.innerHTML = `<h2 id="dialog-title">${t('handIn')}</h2><p>${t(here ? 'handInHere' : 'handInHow')}</p><form>${here ? '' : `<label for="f-file">${t('handFile')}</label><input id="f-file" type="file" required>`}<label for="f-code">${t('handCode')}</label><input id="f-code" class="codein" type="text" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="40" placeholder="ABCD-EFGH-JKLM" required><p class="bad" role="alert"></p><div class="line"><button class="btn">${t('handGo')}</button><button class="btn soft" type="button" data-close>${t('cancel')}</button></div></form>`;
   const form = d.querySelector('form')!, go = form.querySelector<HTMLButtonElement>('.btn')!, bad = form.querySelector('.bad')!;
+  const code = el<HTMLInputElement>('f-code');
+  code.oninput = (e) => { const x = codeTyped(code.value, code.selectionStart ?? code.value.length, /^delete/.test((e as InputEvent).inputType ?? '')); code.value = x.value; code.setSelectionRange(x.caret, x.caret); };
   form.onsubmit = async (e) => {
     e.preventDefault(); go.disabled = true; go.textContent = t('checking'); bad.textContent = '';
     try {
@@ -287,6 +300,7 @@ document.addEventListener('click', (e) => {
   const v = b.dataset;
   if (b.hasAttribute('data-close')) return el<HTMLDialogElement>('dialog').close();
   if (v.demo) { (b as HTMLButtonElement).disabled = true; return void demo(v.demo === 'on'); }
+  if (v.bell) return void rings(v.bell as 'ask' | 'settings' | 'no');
   if (v.hand) return v.hand === 'in' ? receive(false) : void send();
   if (v.card) return showCard(v.card);
   if (v.connect) return connect(data.kinds.find((k) => k.id === v.connect)!);
@@ -312,12 +326,12 @@ if ('__TAURI__' in globalThis) {
   const desk = await (await import('../desk/shell.ts')).start({ refresh: (force) => void refresh(force), handed: () => void (async () => { if (data?.demo) await demo(false); receive(true); })(), words: Object.fromEntries(MENU.map((k) => [k, t(k)])) });
   document.documentElement.classList.add('shell', desk.platform);
   const safe = (f: Ask): Ask => (path, body) => f(path, body).catch((e) => { console.error(e); throw e instanceof ConnectorError ? e : new Error(t('error')); });
-  platform = desk.platform; ask = own = safe(desk.ask); madeUp = async () => safe(await desk.demo()); notify = desk.notify;
+  platform = desk.platform; ask = own = safe(desk.ask); madeUp = async () => safe(await desk.demo()); notify = phone() ? null : desk.notify; ring = desk.ring;
 } else setInterval(() => void refresh(false), 5 * 60_000);
 /** Tells the desk that the user is looking, so it knows what "since the last look" means. */
 async function visit(): Promise<void> { const { from } = await ask('/api/look', {}); if (data && from !== data.from) await load(); }
 addEventListener('focus', () => void visit());
 // A phone puts the page to sleep: coming back is the moment to look for news.
-document.addEventListener('visibilitychange', () => { if (!document.hidden && data) void visit().then(() => refresh(false)); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && data) { void visit().then(() => refresh(false)); void rings('look'); } });
 // Started in the background is not a look: the focus event says when the user comes.
-route(); if (document.hasFocus()) await visit(); await load(); void refresh(false);
+route(); if (document.hasFocus()) await visit(); await load(); void refresh(false); void rings('look');

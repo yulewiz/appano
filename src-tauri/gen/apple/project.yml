@@ -53,6 +53,9 @@ targets:
         CFBundleAllowMixedLocalizations: true
         # Only Apple's own TLS and signatures are used, see src-tauri/src/sign.rs and door.rs.
         ITSAppUsesNonExemptEncryption: false
+        # A short look at the stores while Appano is closed, see src-tauri/src/wake.rs.
+        UIBackgroundModes: [fetch]
+        BGTaskSchedulerPermittedIdentifiers: [app.appano.look]
         # The locked hand-over file from the Mac, see src-tauri/src/hand.rs.
         LSSupportsOpeningDocumentsInPlace: false
         UTExportedTypeDeclarations:
@@ -66,7 +69,7 @@ targets:
             LSHandlerRank: Owner
             LSItemContentTypes: [app.appano.handover]
         CFBundleShortVersionString: 1.0.0
-        CFBundleVersion: "2"
+        CFBundleVersion: "3"
     entitlements:
       path: appano_iOS/appano_iOS.entitlements
     scheme:
@@ -87,12 +90,15 @@ targets:
     dependencies:
       - framework: libapp.a
         embed: false
+      - sdk: BackgroundTasks.framework
       - sdk: CoreGraphics.framework
+      - sdk: JavaScriptCore.framework
       - sdk: Metal.framework
       - sdk: MetalKit.framework
       - sdk: QuartzCore.framework
       - sdk: Security.framework
       - sdk: UIKit.framework
+      - sdk: UserNotifications.framework
       - sdk: WebKit.framework
     preBuildScripts:
       - script: |

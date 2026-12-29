@@ -17,9 +17,9 @@ const context = (c: Connector, values: Record<string, string>, who: { source: nu
   now: () => new Date(),
   field: fields(c, values),
   async get(url, query) {
-    const u = new URL(url);
-    for (const [k, v] of Object.entries(query ?? {})) u.searchParams.set(k, v);
-    const r = await door<{ status: number; body: string }>('door_get', { ...who, url: u.href });
+    // No URL class: this also runs where there is no page, see alone.ts.
+    const q = Object.entries(query ?? {}).map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&');
+    const r = await door<{ status: number; body: string }>('door_get', { ...who, url: q ? `${url}${url.includes('?') ? '&' : '?'}${q}` : url });
     return reply(c.name, r.status, r.body);
   },
 });
@@ -42,6 +42,9 @@ const desk: Desk = {
   },
 };
 
+/** The user's own board, ready to be asked. */
+export async function open(): Promise<Ask> { await migrate(db); return api(desk); }
+
 /** Made up apps in a database that lives in memory. No door is ever opened from here. */
 let made: Ask | null = null;
 async function demo(): Promise<Ask> {
@@ -51,11 +54,14 @@ async function demo(): Promise<Ask> {
   return (made = api({ db: d, demo: true, saved: no, attempt: no, forget: no }));
 }
 
-export async function start(on: { refresh(force: boolean): void; handed(): void; words: Record<string, string> }): Promise<{ ask: Ask; demo(): Promise<Ask>; platform: string; notify(title: string, body: string): void }> {
-  await migrate(db);
+/** `may`: the phone lets Appano look while it is closed. `at`: the last time it did. */
+export interface Bell { state: 'ask' | 'on' | 'off'; may: boolean; at: number | null }
+
+export async function start(on: { refresh(force: boolean): void; handed(): void; words: Record<string, string> }): Promise<{ ask: Ask; demo(): Promise<Ask>; platform: string; notify(title: string, body: string): void; ring(how: 'look' | 'ask' | 'settings'): Promise<Bell | null> }> {
+  const ask = await open();
   await event.listen('tick', () => on.refresh(false)); await event.listen('refresh', () => on.refresh(true));
   await event.listen('handed', on.handed); if (await core.invoke<boolean>('hand_waiting')) setTimeout(on.handed, 0);
   void core.invoke('menus', { words: on.words });
   document.addEventListener('click', (e) => { const a = (e.target as Element).closest<HTMLAnchorElement>('a[target=_blank]'); if (a) { e.preventDefault(); void core.invoke('open_page', { url: a.href }); } });
-  return { ask: api(desk), demo, platform: await core.invoke<string>('platform'), notify: (title, body) => void core.invoke('notify', { title, body }) };
+  return { ask, demo, platform: await core.invoke<string>('platform'), notify: (title, body) => void core.invoke('notify', { title, body }), ring: (how) => core.invoke<Bell | null>('ring', { how }) };
 }

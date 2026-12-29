@@ -20,7 +20,6 @@ rusqlite = { version = "0.37", features = ["bundled", "limits"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri = { version = "2", features = ["tray-icon", "image-png"] }
-tauri-plugin-notification = "2"
 tauri-plugin-opener = "2"
 
 # Apple's own cryptography on Apple systems: nothing to declare for the App Store, and the certificates the user trusts.
@@ -62,3 +61,16 @@ strip = true
 # An iPhone has its own way in src/vault.rs.
 [target.'cfg(not(target_os = "ios"))'.dependencies]
 keyring = { version = "3", features = ["apple-native", "windows-native"] }
+
+# Looking for news while Appano is closed, see src/wake.rs.
+[target.'cfg(target_os = "ios")'.dependencies]
+block2 = "0.6"
+objc2 = "0.6"
+objc2-background-tasks = { version = "0.3", default-features = false, features = ["std", "BGTask", "BGTaskRequest", "BGTaskScheduler", "block2", "dispatch2"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSDate", "NSError", "NSLocale", "NSNotification", "NSOperation", "NSString", "block2"] }
+objc2-ui-kit = { version = "0.3", default-features = false, features = ["std", "UIApplication", "UIResponder"] }
+objc2-user-notifications = { version = "0.3", default-features = false, features = ["std", "UNNotificationContent", "UNNotificationRequest", "UNNotificationSettings", "UNNotificationSound", "UNNotificationTrigger", "UNUserNotificationCenter", "block2"] }
+
+# Not on phones: there it stops the app when somebody taps a notification it has not made itself (2.8.1), see src/wake.rs.
+[target.'cfg(not(any(target_os = "ios", target_os = "android")))'.dependencies]
+tauri-plugin-notification = "2"
