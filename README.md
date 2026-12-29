@@ -10,9 +10,20 @@ Every app you ship, on one board: which version is in review, how many people do
 
 The apps in the pictures are made up. [Site](https://ayberkbgln.github.io/appano/) · [Help](https://ayberkbgln.github.io/appano/#help) · [Türkçe](https://ayberkbgln.github.io/appano/tr.html)
 
-Appano runs on the Mac and on the iPhone, Windows and Android come later. It is open source, it has no account and no server of its own: your keys stay in the keychain of your device and your numbers stay in a file on it. It can only read, it never changes anything in a store. More in [Privacy](docs/privacy.md).
+## Download
 
-**Status: early.** It reads both stores and tells you when something changes. There is no download for the Mac yet, you build it yourself:
+| | |
+|---|---|
+| **Mac** (macOS 14 or newer, Apple and Intel) | [Appano-mac.dmg](https://github.com/ayberkbgln/appano/releases/latest/download/Appano-mac.dmg) |
+| **Windows** (10 and 11) | [Appano-windows-setup.exe](https://github.com/ayberkbgln/appano/releases/latest/download/Appano-windows-setup.exe) |
+| **iPhone** | on its way to the App Store |
+| **Android** | in testing |
+
+The Windows file is not signed, so Windows warns the first time: More info, then Run anyway. It is built in the open by [GitHub](https://github.com/ayberkbgln/appano/actions), the release lists its checksum.
+
+It is open source, it has no account and no server of its own: your keys stay in the keychain of your device and your numbers stay in a file on it. It can only read, it never changes anything in a store. More in [Privacy](docs/privacy.md).
+
+**Status: early.** It reads both stores and tells you when something changes. To build it yourself:
 
 ```bash
 npm install
