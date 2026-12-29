@@ -1,0 +1,52 @@
+# Builds the installer for Windows and starts the app once. By hand (Actions, Run workflow) or with a version tag.
+name: Windows
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  installer:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: cargo test --manifest-path src-tauri/Cargo.toml
+      - run: npx tauri build --bundles nsis
+      - name: Install it, start it, take a picture
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+          Start-Process $setup.FullName -ArgumentList '/S' -Wait
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Appano\*.exe" | Where-Object Name -notlike 'unins*' | Select-Object -First 1
+          Write-Host $exe.FullName
+          Start-Process $exe.FullName
+          Start-Sleep 20
+          Get-Process | Where-Object Path -eq $exe.FullName | Format-Table Id, ProcessName, MainWindowTitle
+          Start-Process $exe.FullName
+          Start-Sleep 5
+          $n = @(Get-Process | Where-Object Path -eq $exe.FullName).Count
+          if ($n -ne 1) { throw "$n Appano are running" }
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $p = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($p).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $p.Save("$pwd\window.png")
+          Get-FileHash $setup.FullName -Algorithm SHA256 | Format-List
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows
+          path: |
+            src-tauri/target/release/bundle/nsis/*-setup.exe
+            window.png
