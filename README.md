@@ -2,9 +2,9 @@
 
 Every app you ship, on one board: which version is in review, how many people downloaded it, what they wrote, and what changed after your last release.
 
-Appano is a desktop app (Mac and Windows). It is open source, it has no account and no server of its own: your keys stay in your computer's keychain and your numbers stay in a file on your disk.
+Appano runs on the Mac and on the iPhone, Windows and Android come later. It is open source, it has no account and no server of its own: your keys stay in the keychain of your device and your numbers stay in a file on it. It can only read, it never changes anything in a store. More in [Privacy](docs/privacy.md).
 
-**Status: early.** The app opens in its own window, reads both stores and tells you when something changes. There is no download yet, you build it yourself:
+**Status: early.** It reads both stores and tells you when something changes. There is no download for the Mac yet, you build it yourself:
 
 ```bash
 npm install
@@ -18,7 +18,7 @@ npm run demo    # made up apps, no key needed
 npm start       # your own apps: http://127.0.0.1:4517
 ```
 
-The iPhone version is on its way, from the same code. `sh tools/ios-sim.sh` builds it for the simulator (Xcode, `brew install xcodegen`, `rustup target add aarch64-apple-ios-sim`). It has a demo mode with made up apps, so it can be looked at without a key.
+The iPhone app comes from the same code. The Mac can hand its connections over to the phone in a locked file: Connections, Send to your phone. `sh tools/ios-sim.sh` builds it for the simulator (Xcode, `brew install xcodegen`, `rustup target add aarch64-apple-ios-sim`). It has a demo mode with made up apps, so it can be looked at without a key.
 
 The database is one file: `~/Library/Application Support/Appano/appano.db` on the Mac, `%APPDATA%\Appano\appano.db` on Windows. Keys are in the system keychain, never in that file.
 
@@ -62,6 +62,12 @@ npm run test:native    # the native door: signing, hosts, keychain rules
 
 `src/core` and `src/connectors` decide what to ask and what it means. `src/window` draws it. `src/desk` connects them to a database and a door to the network: `shell.ts` talks to the native side in `src-tauri` (Rust, [Tauri](https://tauri.app)), `node.ts` does the same for the local server and the tests. Secrets stay on the native side.
 
+While the iPhone app is closed, the same TypeScript runs without a page in Apple's JavaScript engine (`src/desk/alone.ts`, `src-tauri/src/alone.rs`, `src-tauri/src/wake.rs`).
+
+## Who made it
+
+[Ayberk Bağlan](https://github.com/ayberkbgln), together with Claude (Anthropic) and GPT (OpenAI). Appano is not connected to Apple or Google. App Store is a trademark of Apple, Google Play is a trademark of Google.
+
 ## License
 
-MIT
+[MIT](LICENSE). The font is [Overpass](https://github.com/RedHatOfficial/Overpass), under the SIL Open Font License.
