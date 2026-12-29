@@ -23,6 +23,12 @@ CREATE TABLE icons(store TEXT, product_id TEXT, url TEXT, data TEXT, tried_at TE
 ALTER TABLE syncs ADD COLUMN revision INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE releases ADD COLUMN released_at TEXT;
 ALTER TABLE releases ADD COLUMN released_by TEXT;
+`, `
+ALTER TABLE metrics ADD COLUMN seen_at TEXT;
+UPDATE metrics SET seen_at = '';
+ALTER TABLE reviews ADD COLUMN gone_at TEXT;
+CREATE TABLE review_changes(store TEXT, product_id TEXT, id TEXT, at TEXT NOT NULL, rating INTEGER NOT NULL, title TEXT, body TEXT NOT NULL);
+CREATE TABLE notes(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `];
 
 export async function migrate(db: Db): Promise<void> {
@@ -36,6 +42,8 @@ export interface ProductRow extends Product { sourceId: number; appId: number }
 /** `releasedBy`: the store's own page said it, or the user typed it. */
 export interface ReleaseRow extends Release { seenAt: string; releasedAt?: string | null; releasedBy?: 'store' | 'user' | null }
 export interface StepRow { store: string; productId: string; platform: string; version: string; state: Release['state']; at: string }
+/** The words and stars a review had until `at`. */
+export interface ChangeRow { store: string; productId: string; id: string; at: string; rating: number; title: string | null; body: string }
 export interface SyncRow { store: string; productId: string; capability: Capability; triedAt: string; okAt: string | null; trouble: Trouble | null; message: string | null; nextAt: string; fails: number; revision: number }
 
 export const listSources = async (db: Db): Promise<SourceRow[]> =>
@@ -53,7 +61,7 @@ export async function addSource(db: Db, connector: string, fields: Record<string
 
 export async function removeSource(db: Db, id: number): Promise<void> {
   const own = (await listProducts(db)).filter((x) => x.sourceId === id), out: Statement[] = [];
-  for (const p of own) for (const t of ['releases', 'release_steps', 'reviews', 'metrics', 'syncs', 'icons']) out.push([`DELETE FROM ${t} WHERE store = ? AND product_id = ?`, p.store, p.id]);
+  for (const p of own) for (const t of ['releases', 'release_steps', 'reviews', 'review_changes', 'metrics', 'syncs', 'icons']) out.push([`DELETE FROM ${t} WHERE store = ? AND product_id = ?`, p.store, p.id]);
   await db.batch([...out, ['DELETE FROM products WHERE source_id = ?', id], ['DELETE FROM sources WHERE id = ?', id], ['DELETE FROM apps WHERE id NOT IN (SELECT app_id FROM products)']]);
 }
 
@@ -85,26 +93,46 @@ export async function moveProduct(db: Db, store: string, id: string, appId: numb
   await db.run('DELETE FROM apps WHERE id NOT IN (SELECT app_id FROM products)');
 }
 
-/** Saves what a connector brought, all of it or nothing. Versions a store no longer lists stay: they are history. */
-export async function saveRows(db: Db, rows: Row[], now: Date): Promise<void> {
+/** Saves what a connector brought, all of it or nothing. Versions a store no longer lists stay: they are history.
+ * `whole`: the rows are every review the store has, so one that is missing was taken down by its writer. */
+export async function saveRows(db: Db, rows: Row[], now: Date, whole?: { store: string; id: string }): Promise<void> {
   if (!rows.length) return;
   const at = now.toISOString(), id = (...x: string[]) => x.join('\n'), out: Statement[] = [], state = new Map<string, string>();
   if (rows.some((r) => r.type === 'release')) for (const r of await db.all<any>('SELECT store, product_id, platform, version, state FROM releases')) state.set(id(r.store, r.product_id, r.platform, r.version), r.state);
+  const old = new Map<string, any>(rows.some((r) => r.type === 'review') ? (await db.all<any>('SELECT store, product_id, id, rating, title, body, author, place FROM reviews')).map((r) => [id(r.store, r.product_id, r.id), r]) : []);
+  const now_ = new Set(rows.flatMap((r) => (r.type === 'review' ? [id(r.store, r.productId, r.id)] : []))), lost = whole ? [...old].filter(([k, r]) => r.store === whole.store && r.product_id === whole.id && !now_.has(k)).map(([, r]) => r) : [];
   for (const r of rows) {
-    if (r.type !== 'release') { out.push(r.type === 'review' ? review(r, at) : metric(r)); continue; }
-    const key = [r.store, r.productId, r.platform, r.version], old = state.get(id(...key));
+    if (r.type === 'review') {
+      // The same review again, or the same writer's review under a new number.
+      const was = old.get(id(r.store, r.productId, r.id)) ?? (r.author ? lost.find((x) => x.author === r.author && x.place === (r.place ?? null)) : undefined);
+      if (was && (was.rating !== r.rating || was.body !== r.body || (was.title ?? '') !== (r.title ?? ''))) out.push(['INSERT INTO review_changes VALUES(?, ?, ?, ?, ?, ?, ?)', r.store, r.productId, r.id, at, was.rating, was.title, was.body]);
+    }
+    if (r.type !== 'release') { out.push(r.type === 'review' ? review(r, at) : metric(r, at)); continue; }
+    const key = [r.store, r.productId, r.platform, r.version], before = state.get(id(...key));
     out.push([`INSERT INTO releases(store, product_id, platform, version, state, raw, created_at, rollout, seen_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT DO UPDATE SET state = excluded.state, raw = excluded.raw, created_at = coalesce(excluded.created_at, created_at), rollout = excluded.rollout`, ...key, r.state, r.raw, r.createdAt ?? null, r.rollout ?? null, at]);
     // Only a change we saw ourselves has a time. The state on the first visit may be months old.
-    if (old && old !== r.state) out.push(['INSERT INTO release_steps VALUES(?, ?, ?, ?, ?, ?)', ...key, r.state, at]);
+    if (before && before !== r.state) out.push(['INSERT INTO release_steps VALUES(?, ?, ?, ?, ?, ?)', ...key, r.state, at]);
     state.set(id(...key), r.state);
   }
+  for (const x of lost) out.push(['UPDATE reviews SET gone_at = coalesce(gone_at, ?) WHERE store = ? AND product_id = ? AND id = ?', at, x.store, x.product_id, x.id]);
   await db.batch(out);
 }
 
 const review = (r: Review, at: string): Statement => [`INSERT INTO reviews(store, product_id, id, rating, title, body, author, place, version, at, reply, reply_at, seen_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  ON CONFLICT DO UPDATE SET rating = excluded.rating, title = excluded.title, body = excluded.body, author = coalesce(excluded.author, author), place = coalesce(excluded.place, place), version = coalesce(excluded.version, version), at = excluded.at, reply = excluded.reply, reply_at = excluded.reply_at`,
+  ON CONFLICT DO UPDATE SET rating = excluded.rating, title = excluded.title, body = excluded.body, author = coalesce(excluded.author, author), place = coalesce(excluded.place, place), version = coalesce(excluded.version, version), at = excluded.at, reply = excluded.reply, reply_at = excluded.reply_at, gone_at = NULL`,
   r.store, r.productId, r.id, r.rating, r.title ?? null, r.body, r.author ?? null, r.place ?? null, r.version ?? null, r.at, r.reply?.body ?? null, r.reply?.at ?? null, at];
 
-const metric = (m: Metric): Statement => ['INSERT INTO metrics VALUES(?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET value = excluded.value, complete = excluded.complete',
-  m.store, m.productId, m.day, m.name, JSON.stringify(Object.fromEntries(Object.entries(m.dims ?? {}).sort())), m.value, m.complete ? 1 : 0];
+/** `seen_at` is the moment the number came to this computer, not the day it is about. */
+const metric = (m: Metric, at: string): Statement => ['INSERT INTO metrics(store, product_id, day, name, dims, value, complete, seen_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET value = excluded.value, complete = excluded.complete',
+  m.store, m.productId, m.day, m.name, JSON.stringify(Object.fromEntries(Object.entries(m.dims ?? {}).sort())), m.value, m.complete ? 1 : 0, at];
+
+export const note = async (db: Db, key: string): Promise<string | null> => (await db.all<{ value: string }>('SELECT value FROM notes WHERE key = ?', key))[0]?.value ?? null;
+
+const PAUSE = 30 * 60_000;
+/** The user is looking now. A look after half an hour away starts a new visit, and what came since the last one is news. */
+export async function look(db: Db, now: Date): Promise<string | null> {
+  const last = await note(db, 'look.last'), from = last && now.getTime() - Date.parse(last) > PAUSE ? last : await note(db, 'look.from');
+  await db.batch([['INSERT OR REPLACE INTO notes VALUES(?, ?)', 'look.last', now.toISOString()], ...(from ? [['INSERT OR REPLACE INTO notes VALUES(?, ?)', 'look.from', from] as Statement] : [])]);
+  return from;
+}

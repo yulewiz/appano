@@ -57,7 +57,7 @@ export async function sync(db: Db, live: Live[], now: () => Date, force = false)
     for (const p of products) for (const cap of s.connector.capabilities) {
       if (!due(p.store, p.id, cap)) continue;
       try {
-        await saveRows(db, await s.connector.read(s.ctx, cap, p, await since(db, p.store, p.id, cap, s.connector, now(), !state.some((x) => x.store === p.store && x.productId === p.id && x.capability === cap && x.okAt && fresh(x)))), now());
+        await saveRows(db, await s.connector.read(s.ctx, cap, p, await since(db, p.store, p.id, cap, s.connector, now(), !state.some((x) => x.store === p.store && x.productId === p.id && x.capability === cap && x.okAt && fresh(x)))), now(), cap === 'reviews' && s.connector.allReviews ? p : undefined);
         await mark(db, p.store, p.id, cap, now(), null, s.connector); out.read++;
       } catch (e) {
         if (!(e instanceof ConnectorError)) throw e;

@@ -7,7 +7,7 @@ import { MENU } from '../src/window/text.ts';
 import { FILES, list, plain } from '../tools/build.ts';
 
 const base = (): Board => ({
-  now: '2026-12-29T09:00:00Z', apps: [{ id: 1, name: 'Notes' }], sources: [], releases: [], steps: [], reviews: [], metrics: [],
+  now: '2026-12-29T09:00:00Z', apps: [{ id: 1, name: 'Notes' }], sources: [], releases: [], steps: [], reviews: [], changes: [], history: { days: [], places: [] }, from: null, metrics: [],
   products: [{ store: 's', id: '1', name: 'Notes', platform: 'ios', sourceId: 1, appId: 1 }],
   syncs: [{ store: 's', productId: '1', capability: 'reviews', triedAt: '', okAt: '2026-12-29T08:00:00Z', trouble: null, message: null, nextAt: '', fails: 0, revision: 0 }],
 });

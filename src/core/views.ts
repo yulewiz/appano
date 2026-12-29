@@ -1,8 +1,12 @@
 // What each page shows, worked out from the raw rows. Pure functions: no database, no window, no clock of their own.
-import type { AppRow, ProductRow, ReleaseRow, StepRow, SyncRow } from './db.ts';
+import type { AppRow, ChangeRow, ProductRow, ReleaseRow, StepRow, SyncRow } from './db.ts';
 import type { Metric, ReleaseState, Review } from './types.ts';
 
-export interface Board { now: string; apps: AppRow[]; sources: { id: number; connector: string }[]; products: (ProductRow & { icon?: string })[]; releases: ReleaseRow[]; steps: StepRow[]; reviews: Review[]; metrics: Metric[]; syncs: SyncRow[] }
+export interface Board { now: string; apps: AppRow[]; sources: { id: number; connector: string }[]; products: (ProductRow & { icon?: string })[]; releases: ReleaseRow[]; steps: StepRow[]; reviews: (Review & { seenAt?: string | null })[]; changes: ChangeRow[]; metrics: (Metric & { seenAt?: string | null })[]; syncs: SyncRow[];
+  /** Everything there is, short: downloads per day, and the first day of each country. */
+  history: { days: { store: string; productId: string; day: string; value: number; seenAt: string | null }[]; places: { store: string; productId: string; country: string; day: string }[] };
+  /** The end of the visit before this one. `null` on the very first visit. */
+  from: string | null }
 
 const DAY = 864e5;
 /** The picture of an app: the App Store's one if there are two. */
@@ -59,7 +63,7 @@ export const reviews = (b: Board, appId: number | null): Review[] => {
 };
 
 /** Names that count as a download. Repeat downloads are kept apart. */
-const DOWNLOAD = new Set(['installs.first', 'installs.users']);
+export const DOWNLOAD = new Set(['installs.first', 'installs.users']);
 
 /** One value per day and store. `null` = the store has not given that day yet, which is not the same as zero. */
 export interface Series { store: string; days: string[]; values: (number | null)[]; last: string | null }

@@ -1,10 +1,12 @@
 // The window. It holds no secret and no rule: it asks the desk for the board, works out the pages with src/core/views and
 // draws them. Text from the stores is always escaped.
+import { moments, type Moment } from '../core/firsts.ts';
 import { news } from '../core/news.ts';
+import { since } from '../core/since.ts';
 import { ConnectorError, type Field } from '../core/types.ts';
 import type { Ask } from '../desk/api.ts';
 import { byVersion, countries, iconOf, dayOf, days, downloads, freshness, IN_STORE, inStore, lines, onTheWay, reviews, shift, sum, tasks, type Board, type Series, type VersionLine } from '../core/views.ts';
-import { card, outNow, released, releaseDays } from '../core/card.ts';
+import { card, outNow, released, releaseDays, usualReview } from '../core/card.ts';
 import { notes, page as cardPage, picture, type CardLook } from './card.ts';
 import { draw, type ChartInput } from './chart.ts';
 import { LANGS, MENU, speaker, type Key, type Lang } from './text.ts';
@@ -21,7 +23,7 @@ document.documentElement.lang = lang;
 
 const STORE: Record<string, string> = { 'app-store': 'App Store', 'google-play': 'Google Play' }, storeName = (s: string) => STORE[s] ?? s;
 const HOME: Record<string, string> = { 'app-store': 'https://appstoreconnect.apple.com/apps', 'google-play': 'https://play.google.com/console' };
-const see = { app: null as number | null, page: 'today' as Page, span: 30, store: '', country: '', previous: false, stars: '' as '' | 'open' | 'all' | 'low', review: '' };
+const see = { app: null as number | null, page: 'today' as Page, span: 30, store: '', country: '', previous: false, stars: '' as '' | 'open' | 'all' | 'low' | 'changed', review: '' };
 let data: Data, busy = false, charts: { id: string; input: ChartInput }[] = [];
 
 const icon = (d: string, size = 26) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
@@ -77,6 +79,32 @@ const whyEmpty = () => t(data.syncs.some((y) => y.capability === 'installs') && 
 const empty = (b: string, p: string) => `<div class="empty">${icon(ICON.connections, 34)}<b>${b}</b><p>${p}</p><button class="btn" data-page="connections">${t('connections')}</button></div>`;
 const seg = () => `<div class="seg" role="group">${[7, 30, 90].map((n) => `<button data-span="${n}" aria-pressed="${see.span === n}">${t('days', { n })}</button>`).join('')}</div>`;
 
+/** A small thing worth a smile, in one line. */
+const said = (m: Moment): string => (m.kind === 'place' ? t('mPlace', { p: place(m.country) }) : m.kind === 'review' ? t('mReview', { p: place(m.country) }) : t(({ total: 'mTotal', week: 'mWeek', day: 'mDay' } as const)[m.kind], { n: m.count }));
+/** The little sign in front of it: the country, the number, or what kind of record. */
+const plate = (m: Moment): string => { const x = m.kind === 'place' ? m.country.slice(0, 3) : m.kind === 'total' ? num(m.count) : m.kind === 'review' ? '★' : ''; return `<i class="plate" aria-hidden="true"${x.length > 2 ? ` data-long="${x.length}"` : ''}>${x ? esc(x) : icon(m.kind === 'week' ? '<path d="M4 20V13M9.3 20V9M14.7 20V11M20 20V4"/>' : '<path d="M12 20V5M6 11l6-6 6 6"/>', 22)}</i>`; };
+const range = (a: string, b: string): string => (a === b ? date(a) : `${date(a)} – ${date(b)}`);
+const STATE_SAID = { in_review: 'tInReview', rejected: 'tRejected', approved: 'tApproved', live: 'tLive', rolling_out: 'tRolling', halted: 'tHalted' } as Record<string, Key>;
+/** What came while the user was away. Nothing on the very first visit. */
+function away(): string {
+  const s = since(data, see.app); if (!s) return '';
+  const waiting = new Set(tasks(data, see.app).flatMap((x) => ('line' in x ? [keyOf(x.line)] : [])));
+  const see_ = (page: Page, extra = '') => `<button class="btn soft" data-page="${page}"${extra}>${t('see')}</button>`, review = (r: { store: string; id: string }) => see_('reviews', ` data-stars="all" data-review="${esc(`${r.store}|${r.id}`)}"`);
+  const rows: [number, string, string, string][] = [
+    // What waits for the user has its own list below.
+    ...s.states.filter((x) => !waiting.has([x.store, x.productId, x.platform, x.version].join('|'))).map((x): [number, string, string, string] => { const l = outNow(lines(data, x.appId)).find((y) => keyOf(y) === [x.store, x.productId, x.platform, x.version].join('|')); return [x.appId, t(STATE_SAID[x.state], { a: appName(x.appId), v: x.version }), `${storeName(x.store)}, ${date(x.at)} ${say.time(x.at)}`, l ? cardButton(l) : see_('versions')]; }),
+    ...s.changed.map((x): [number, string, string, string] => [x.appId, t('tChanged', { a: appName(x.appId) }), `${x.was.rating === x.review.rating ? t('wordsTo', { y: x.review.rating }) : t('starsTo', { x: x.was.rating, y: x.review.rating })}. ${x.review.body}`, review(x.review)]),
+    ...s.reviews.map((x): [number, string, string, string] => [x.appId, t('tStars', { a: appName(x.appId), n: x.rating }), `${x.title ? `${x.title}: ` : ''}${x.body}`, review(x)]),
+    ...s.downloads.map((x): [number, string, string, string] => [x.appId, t('sinceDown', { a: appName(x.appId), n: x.value }), `${storeName(x.store)}, ${range(x.first, x.last)}`, see_('downloads', ` data-pick="${x.appId}"`)]),
+    ...s.moments.map((x): [number, string, string, string] => [x.appId, said(x), `${storeName(x.store)}, ${date(x.day)}`, '']),
+  ], ago = say.ago(s.from, data.now);
+  return `<h2>${t('sinceTitle')}<small>${ago}</small></h2>${rows.length ? `<ul class="rows">${rows.slice(0, 8).map(([a, b, p, k]) => `<li>${tile(a)}<div><b>${esc(b)}</b><p class="two">${esc(p)}</p></div>${k}</li>`).join('')}</ul>${rows.length > 8 ? `<p class="note" style="margin-top:10px">${t('sinceMore', { n: rows.length - 8 })}</p>` : ''}` : `<p class="note">${t('sinceNone', { t: ago })}</p>`}`;
+}
+function firsts(): string {
+  const all = moments(data).filter((m) => (see.app === null || m.appId === see.app) && (!see.store || m.store === see.store)), start = data.history.days.filter((d) => !see.store || d.store === see.store).map((d) => d.day).sort()[0];
+  return all.length && start ? `<h2>${t('firsts')}</h2><ul class="firsts">${all.slice(0, 8).map((m) => `<li>${plate(m)}<div><b>${esc(said(m))}</b><span>${data.apps.length > 1 && see.app === null ? `${esc(appName(m.appId))}, ` : ''}${storeName(m.store)}, ${m.kind === 'week' ? range(m.day, shift(m.day, 6)) : date(m.day)}</span></div></li>`).join('')}</ul><p class="note" style="margin-top:10px">${t('firstsFrom', { d: date(start) })}</p>` : '';
+}
+
 const PAGE: Record<Page, () => { body: string; tools?: string }> = {
   today() {
     const list = tasks(data, see.app).map((x): [number, string, string, string] => {
@@ -91,13 +119,13 @@ const PAGE: Record<Page, () => { body: string; tools?: string }> = {
 <td>${way.length ? way.map((l) => `${state(l.release.state)}<small>${esc(l.release.version)}, ${storeName(l.product.store)}</small>`).join('') : `<span class="note">${t('noWay')}</span>`}</td><td class="n">${w ? `<b>${num(total(w.now))}</b><small>${date(w.last)}</small>` : `<span class="note">${t('notGiven')}</span>`}</td><td class="wide">${two ? mini(two.now[0].days.map((_, i) => sum(two.now.map((s) => s.values[i])))) : ''}</td></tr>`;
     });
     const s = series();
-    return { tools: s.length ? seg() : '', body: `<h2>${t('waiting')}</h2>${list.length ? `<ul class="rows">${list.map(([a, b, p, k]) => `<li>${tile(a)}<div><b>${esc(b)}</b><p>${esc(p)}</p></div>${k}</li>`).join('')}</ul>` : `<p class="note">${t('nothing')}</p>`}
+    return { tools: s.length ? seg() : '', body: `${away()}<h2>${t('waiting')}</h2>${list.length ? `<ul class="rows">${list.map(([a, b, p, k]) => `<li>${tile(a)}<div><b>${esc(b)}</b><p>${esc(p)}</p></div>${k}</li>`).join('')}</ul>` : `<p class="note">${t('nothing')}</p>`}
 <h2>${see.app === null ? t('apps', { n: data.apps.length }) : esc(appName(see.app))}</h2><div class="scroll"><table><thead><tr><th>${t('app')}</th><th>${t('onWay')}</th><th class="n">${t('last7')}</th><th class="wide">${t('last14')}</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>
 <h2>${t('downloads')}</h2>${s.length ? chart('c1', s) : empty(t('noDownloads'), whyEmpty())}` };
   },
   versions() {
     const all = lines(data, see.app), way = onTheWay(all), STEPS = ['preparing', 'submitted', 'in_review', 'approved', 'live'] as const;
-    const row = (l: VersionLine) => { const s = l.release.state, at = s === 'rejected' ? 2 : STEPS.indexOf(s as any); return `<li style="align-items:start">${tile(l.app.id)}<div><b>${esc(l.app.name)} ${esc(l.release.version)}, ${storeName(l.product.store)}</b><p>${l.since ? t('sinceFor', { s: t(s as Key), t: say.span(Date.parse(data.now) - Date.parse(l.since)) }) : t(s as Key)}</p>
+    const row = (l: VersionLine) => { const s = l.release.state, at = s === 'rejected' ? 2 : STEPS.indexOf(s as any); return `<li style="align-items:start">${tile(l.app.id)}<div><b>${esc(l.app.name)} ${esc(l.release.version)}, ${storeName(l.product.store)}</b><p>${l.since ? t('sinceFor', { s: t(s as Key), t: say.span(Date.parse(data.now) - Date.parse(l.since)) }) : t(s as Key)}${((u) => (u && (s === 'submitted' || s === 'in_review') ? `. ${t('usual', { n: u.of, t: say.span(u.middle) })}` : ''))(usualReview(data, l))}</p>
 <ol class="steps" style="--c:var(${TONE[s][0]})">${STEPS.map((x, i) => `<li class="${i < at ? 'past' : i === at ? 'now' : ''}">${t(i === at ? (s as Key) : x)}</li>`).join('')}</ol></div><a class="btn soft" target="_blank" rel="noreferrer" href="${HOME[l.product.store] ?? '#'}">${t('open')}</a></li>`; };
     const share = (l: VersionLine) => (l.release.rollout === undefined || l.release.rollout === null ? `<span class="note">${t('playShare')}</span>` : `<div class="share"><div><i style="width:${l.release.rollout}%"></i></div><span>${l.release.rollout >= 100 ? t('wholeNote') : t('shareNote', { n: l.release.rollout })}</span></div>`);
     const out = (l: VersionLine): string => { const d = released(data, l.release); return d ? date(d.day) : ''; };
@@ -117,13 +145,13 @@ ${old.length ? `<h2>${t('history')}</h2><div class="scroll"><table><thead><tr><t
 <select id="country" aria-label="${t('countries')}"><option value="">${t('allCountries')}</option>${all.map((x) => `<option value="${esc(x.country)}" ${see.country === x.country ? 'selected' : ''}>${esc(place(x.country))}</option>`).join('')}</select><label><button class="switch" role="switch" aria-checked="${see.previous}" id="previous" aria-label="${t('previous')}"></button>${t('previous')}</label></div>
 ${w ? `<div class="stats"><div><span>${t('total')}</span><strong>${num(total(w.now))}</strong><i>${before === null ? '' : t('before', { n: see.span, m: num(before) })}</i></div><div><span>${t('average')}</span><strong>${num(total(w.now) / see.span, 1)}</strong><i>${t('best', { n: Math.max(...daily) })}</i></div><div><span>${t('lastIn')}</span><strong>${date(w.last)}</strong><i>${t('lastNote')}</i></div><div><span>${t('countries')}</span><strong>${num(list.length)}</strong></div></div>` : ''}
 ${s.length ? chart('c1', s, see.previous && old.length ? old[0].days.map((_, i) => (old.some((x) => x.values[i] === null) ? null : sum(old.map((x) => x.values[i])))) : undefined) : ''}
-${list.length && !see.country ? `<h2>${t('countries')}</h2><ul class="bars">${list.slice(0, 10).map((x) => bar(place(x.country), x.value)).join('')}${rest ? bar(t('other'), rest) : ''}</ul>` : ''}` };
+${list.length && !see.country ? `<h2>${t('countries')}</h2><ul class="bars">${list.slice(0, 10).map((x) => bar(place(x.country), x.value)).join('')}${rest ? bar(t('other'), rest) : ''}</ul>` : ''}${see.country ? '' : firsts()}` };
   },
   reviews() {
-    const all = reviews(data, see.app), show = see.stars || (all.some((r) => !r.reply) ? 'open' : 'all'), list = all.filter((r) => (show === 'open' ? !r.reply : show === 'low' ? r.rating <= 3 : true)), one = list.find((r) => `${r.store}|${r.id}` === see.review) ?? list[0], stars = (n: number) => `<span class="stars" role="img" aria-label="${t('stars', { n })}">${'★'.repeat(n)}${'☆'.repeat(5 - n)}</span>`;
+    const all = reviews(data, see.app), show = see.stars || (all.some((r) => !r.reply) ? 'open' : 'all'), before = (r: typeof all[number]) => data.changes.filter((c) => c.store === r.store && c.productId === r.productId && c.id === r.id).at(-1), list = all.filter((r) => (show === 'open' ? !r.reply : show === 'changed' ? before(r) : show === 'low' ? r.rating <= 3 : true)), one = list.find((r) => `${r.store}|${r.id}` === see.review) ?? list[0], stars = (n: number) => `<span class="stars" role="img" aria-label="${t('stars', { n })}">${'★'.repeat(n)}${'☆'.repeat(5 - n)}</span>`;
     const app = (r: typeof all[number]) => appName(data.products.find((p) => p.store === r.store && p.id === r.productId)!.appId), meta = (r: typeof all[number]) => `<div class="meta">${stars(r.rating)}<span>${esc(app(r))}</span><span>${storeName(r.store)}</span>${r.place ? `<span>${esc(place(r.place))}</span>` : ''}<span>${date(r.at)}</span></div>`;
-    return { body: `<div class="filters"><div class="chips">${([['open', 'open_'], ['all', 'everything'], ['low', 'low']] as const).map(([v, k]) => `<button data-stars="${v}" aria-pressed="${show === v}">${t(k)}</button>`).join('')}</div></div>
-${one ? `<div class="split"><ul>${list.map((r) => `<li><button data-review="${esc(`${r.store}|${r.id}`)}" aria-pressed="${r === one}">${r.title ? `<b>${esc(r.title)}</b>` : ''}${meta(r)}<p>${esc(r.body)}</p></button></li>`).join('')}</ul><div class="one"><h2>${esc(one.title || app(one))}</h2>${meta(one)}<blockquote>${esc(one.body)}</blockquote>${one.reply ? `<h3>${t('yourReply')}</h3><p class="reply">${esc(one.reply.body)}</p>` : `<a class="btn" target="_blank" rel="noreferrer" href="${HOME[one.store] ?? '#'}">${t('replyThere', { s: storeName(one.store) })}</a>`}</div></div>` : `<p class="note">${t('noReviews')}</p>`}
+    return { body: `<div class="filters"><div class="chips">${([['open', 'open_'], ['all', 'everything'], ['low', 'low'], ...(all.some(before) ? [['changed', 'changedChip'] as const] : [])] as const).map(([v, k]) => `<button data-stars="${v}" aria-pressed="${show === v}">${t(k)}</button>`).join('')}</div></div>
+${one ? `<div class="split"><ul>${list.map((r) => `<li><button data-review="${esc(`${r.store}|${r.id}`)}" aria-pressed="${r === one}">${r.title ? `<b>${esc(r.title)}</b>` : ''}${meta(r)}<p>${esc(r.body)}</p></button></li>`).join('')}</ul><div class="one"><h2>${esc(one.title || app(one))}</h2>${meta(one)}<blockquote>${esc(one.body)}</blockquote>${((c) => (c ? `<h3>${t('wasUntil', { d: date(c.at) })}</h3><p class="was">${stars(c.rating)} ${esc([c.title, c.body].filter(Boolean).join(': '))}</p>` : ''))(before(one))}${one.reply ? `<h3>${t('yourReply')}</h3><p class="reply">${esc(one.reply.body)}</p>` : `<a class="btn" target="_blank" rel="noreferrer" href="${HOME[one.store] ?? '#'}">${t('replyThere', { s: storeName(one.store) })}</a>`}</div></div>` : `<p class="note">${t('noReviews')}</p>`}
 ${data.products.some((p) => p.store === 'google-play') ? `<p class="note" style="margin-top:26px">${t('playWeek')}</p>` : ''}` };
   },
   connections() {
@@ -150,14 +178,17 @@ async function refresh(force: boolean): Promise<void> {
   busy = true; render();
   const before = data;
   try { await ask('/api/sync', { force }); if (force) toast(t('done')); } catch (e) { toast(why(e)); }
+  if (document.hasFocus()) await visit();
   busy = false; await load(); tell(before);
 }
 /** Says once what changed since the last look. */
 function tell(before: Data): void {
-  const TITLE = { in_review: 'tInReview', rejected: 'tRejected', approved: 'tApproved', live: 'tLive', rolling_out: 'tRolling', halted: 'tHalted' } as Record<string, Key>, NOTE = { rejected: 'rejectedNote', approved: 'approvedNote', halted: 'haltedNote' } as Record<string, Key>;
+  const NOTE = { rejected: 'rejectedNote', approved: 'approvedNote', halted: 'haltedNote' } as Record<string, Key>;
   if (notify) for (const x of news(before, data)) {
-    if (x.kind === 'state') notify(t(TITLE[x.state], { a: x.app, v: x.version }), `${storeName(x.store)}${NOTE[x.state] ? `. ${t(NOTE[x.state], { s: storeName(x.store) })}` : ''}`);
+    if (x.kind === 'state') notify(t(STATE_SAID[x.state], { a: x.app, v: x.version }), `${storeName(x.store)}${NOTE[x.state] ? `. ${t(NOTE[x.state], { s: storeName(x.store) })}` : ''}`);
     else if (x.kind === 'reviews') notify(t('tNew', { a: x.app, n: x.count }), t('worst', { n: x.worst }));
+    else if (x.kind === 'moment') notify(said(x.moment), `${x.app}, ${storeName(x.moment.store)}`);
+    else if (x.kind === 'changed') notify(t('tChanged', { a: x.app }), `${x.was === x.review.rating ? t('wordsTo', { y: x.was }) : t('starsTo', { x: x.was, y: x.review.rating })}. ${x.review.body}`.slice(0, 180));
     else notify(t('tStars', { a: x.app, n: x.review.rating }), `${x.review.title ? `${x.review.title}: ` : ''}${x.review.body}`.slice(0, 180));
   }
 }
@@ -243,4 +274,7 @@ if ('__TAURI__' in globalThis) {
   const desk = await (await import('../desk/shell.ts')).start({ refresh: (force) => void refresh(force), words: Object.fromEntries(MENU.map((k) => [k, t(k)])) });
   ask = (path, body) => desk.ask(path, body).catch((e) => { console.error(e); throw e instanceof ConnectorError ? e : new Error(t('error')); }); notify = desk.notify;
 } else setInterval(() => void refresh(false), 5 * 60_000);
-route(); await load(); void refresh(false);
+/** Tells the desk that the user is looking, so it knows what "since the last look" means. */
+async function visit(): Promise<void> { const { from } = await ask('/api/look', {}); if (data && from !== data.from) await load(); }
+addEventListener('focus', () => void visit());
+route(); await visit(); await load(); void refresh(false);

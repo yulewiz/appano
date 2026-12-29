@@ -61,6 +61,12 @@ export function card(b: Board, line: VersionLine): Card {
   };
 }
 
+/** How long the reviews of the other versions of this store page took: the middle one of them, once Appano has seen three. */
+export function usualReview(b: Board, line: VersionLine): { middle: number; of: number } | null {
+  const took = lines(b, line.app.id).filter((l) => l.release.store === line.release.store && l.release.productId === line.release.productId && l.release.version !== line.release.version).flatMap((l) => { const r = card(b, l).review; return r === null ? [] : [r]; }).sort((x, y) => x - y);
+  return took.length < 3 ? null : { middle: took[Math.floor((took.length - 1) / 2)], of: took.length };
+}
+
 /** Marks on the chart, one per version and store. */
 export const releaseDays = (b: Board, appId: number | null): { day: string; label: string; store: string; line: VersionLine }[] =>
   outNow(lines(b, appId)).flatMap((line) => { const d = released(b, line.release); return d ? [{ day: d.day, label: line.release.version, store: line.release.store, line }] : []; });

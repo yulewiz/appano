@@ -25,7 +25,7 @@
 4. Pages: Connections, Today, Versions, Reviews, Downloads (done, in `src/window`). The release card (`src/core/card.ts`: the release day from the user, the store page, what Appano saw or Apple's report, in this order; the same number of whole days on both sides). Next: moving a store page to another app, settings.
 5. Mac signing with a distribution certificate and notarization, Windows signing, updates.
 
-6. Next features, agreed on after the first day of use: "since you last looked" on the first page, reviews whose stars or text changed, firsts and milestones, then how long a version waits compared with the ones before.
+6. "Since you last looked", changed reviews, firsts and records, usual review time (done: `src/core/since.ts`, `firsts.ts`, `card.ts`).
 7. Phone versions with the same code (Tauri 2). iPhone first: Google Play asks a personal account for 12 testers over 14 days, most likely for every new app. A built-in demo mode for reviewers and curious people. Keys: a separate low-right key picked on the phone and kept in its keychain; handing over from the Mac comes later. Background checks run when the system allows, so the app says when it last looked and never promises "instantly". Widget in the second phone version.
 
 Later: revenue (RevenueCat, Stripe), your own numbers (JSON address, SQL), crashes (Sentry), posts, site, viewing from the phone.

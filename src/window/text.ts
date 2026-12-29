@@ -20,6 +20,8 @@ const en = {
   cardSoFar: 'Only one whole day has passed, so one day is compared with one day.|{n} whole days have passed, so {n} days are compared with {n} days.', cardFew: 'The daily number is small: a difference like this may be chance.', cardNear: 'In the same days came: {l}. These numbers do not tell which one made the difference.', cardAlone: 'No other version came out in these days, but the store has its own ups and downs.',
   dayUser: 'You typed the release day.', dayStore: 'The release day is from the store page.', daySeen: 'Appano saw it go live.', dayReport: 'The release day is the first day this version shows up in Apple’s sales report. Apple cuts its days in Pacific time.',
   copyPicture: 'Copy picture', copied: 'Picture copied', notCopied: 'The picture could not be copied', hideNumbers: 'Hide the numbers', day_: 'Release day', close: 'Close',
+  sinceTitle: 'Since you last looked', sinceNone: 'Nothing new since you last looked, {t}.', sinceDown: '{a}: {n} download|{a}: {n} downloads', sinceMore: 'And {n} more thing|And {n} more things', tChanged: '{a}: a review changed', starsTo: 'From {x} to {y} stars', wordsTo: 'The words changed, the stars stayed at {y}', changedChip: 'Changed', wasUntil: 'Before {d}',
+  usual: 'The middle of the last {n} reviews: {t}.', firsts: 'Firsts and records', firstsFrom: 'Counted per store, from {d} on: older days are not here.', mPlace: 'First download from {p}', mTotal: 'Download number {n}', mWeek: 'Best week: {n} downloads', mDay: 'Best day: {n} downloads', mReview: 'First review: {p}',
   mOpen: 'Open Appano', mQuit: 'Quit Appano', mAbout: 'About Appano', mHide: 'Hide Appano', mOthers: 'Hide Others', mAll: 'Show All', mEdit: 'Edit', mUndo: 'Undo', mRedo: 'Redo', mCut: 'Cut', mCopy: 'Copy', mPaste: 'Paste', mSelect: 'Select All', mWindow: 'Window', mSmall: 'Minimize', mClose: 'Close Window', justNow: 'just now', min: '{n} minute|{n} minutes', hour: '{n} hour|{n} hours', day: '{n} day|{n} days', ago: '{t} ago', yesterday: 'yesterday', error: 'Something went wrong. Try again.',
 };
 export type Key = keyof typeof en;
@@ -44,11 +46,13 @@ const tr: Record<Key, string> = {
   cardSoFar: 'Üstünden bir tam gün geçti, bir günle bir gün karşılaştırıldı.|Üstünden {n} tam gün geçti, eşit sayıda gün karşılaştırıldı.', cardFew: 'Günlük sayı küçük, bu kadar fark rastlantı da olabilir.', cardNear: 'Aynı günlerde çıkanlar: {l}. Farkın hangisinden geldiği bu sayılardan anlaşılmaz.', cardAlone: 'Aynı günlerde başka sürüm çıkmadı, yine de mağazanın kendi iniş çıkışı bu farkın içinde.',
   dayUser: 'Yayın gününü sen yazdın.', dayStore: 'Yayın günü mağaza sayfasından.', daySeen: 'Yayına girdiğini Appano gördü.', dayReport: 'Yayın günü, bu sürümün Apple’ın satış raporunda ilk göründüğü gün. Apple günleri Pasifik saatiyle keser.',
   copyPicture: 'Görseli kopyala', copied: 'Görsel kopyalandı', notCopied: 'Görsel kopyalanamadı', hideNumbers: 'Sayıları gizle', day_: 'Yayın günü', close: 'Kapat',
+  sinceTitle: 'Son bakışından beri', sinceNone: 'Son bakışından beri yeni bir şey yok ({t}).', sinceDown: '{a}: {n} indirme', sinceMore: 'Ve {n} şey daha', tChanged: '{a}: bir yorum değişti', starsTo: 'Yıldızı {x} iken {y} oldu', wordsTo: 'Yazısı değişti, yıldızı yine {y}', changedChip: 'Değişenler', wasUntil: '{d} gününden önceki hâli',
+  usual: 'Önceki {n} incelemenin ortası: {t}.', firsts: 'İlkler ve rekorlar', firstsFrom: 'Her mağaza ayrı, {d} gününden beri sayılıyor: daha eskisi burada yok.', mPlace: '{p}: ilk indirme', mTotal: '{n}. indirme', mWeek: 'En iyi hafta: {n} indirme', mDay: 'En iyi gün: {n} indirme', mReview: '{p}: ilk yorum',
   mOpen: 'Appano’yu Aç', mQuit: 'Appano’dan Çık', mAbout: 'Appano Hakkında', mHide: 'Appano’yu Gizle', mOthers: 'Diğerlerini Gizle', mAll: 'Tümünü Göster', mEdit: 'Düzen', mUndo: 'Geri Al', mRedo: 'Yinele', mCut: 'Kes', mCopy: 'Kopyala', mPaste: 'Yapıştır', mSelect: 'Tümünü Seç', mWindow: 'Pencere', mSmall: 'Simge Durumuna Küçült', mClose: 'Pencereyi Kapat', justNow: 'az önce', min: '{n} dakika', hour: '{n} saat', day: '{n} gün', ago: '{t} önce', yesterday: 'dün', error: 'Bir şey ters gitti. Yeniden dene.',
 };
 export const LANGS = { en, tr };
 /** Words the native menus need. src-tauri/src/main.rs asks for them by these names. */
-export const MENU = (Object.keys(en) as Key[]).filter((k) => /^m[A-Z]/.test(k)).concat('refresh');
+export const MENU = (Object.keys(en) as Key[]).filter((k) => /^m[A-Z]/.test(k) && !/^m(Place|Total|Week|Day|Review)$/.test(k)).concat('refresh');
 
 /** Connectors are written in English. Their labels and steps are translated here, a test keeps the list complete. */
 export const CONNECTOR_TR: Record<string, string> = {

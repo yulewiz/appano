@@ -29,6 +29,10 @@ The database is one file: `~/Library/Application Support/Appano/appano.db` on th
 
 Every version gets a card: downloads in the same number of whole days before and after, how many phones moved to it, the reviews it brought, and what else came out in those days. The card never claims that the version was the reason. You can copy it as a picture, with or without the numbers.
 
+## Since you last looked
+
+The first page starts with what came while you were away: downloads with the days they belong to (stores are late, Appano does not pretend they are from today), versions that moved, new reviews, reviews whose stars or words changed, and small firsts such as the first download from a country or the hundredth one.
+
 ## Try a connector with your own keys
 
 Node 24 or newer:

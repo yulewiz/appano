@@ -1,10 +1,10 @@
 // What the window may ask for. The same questions work in the desktop app and over the local server: only the desk below
 // them differs. Web standards only.
 import { CONNECTORS } from '../connectors/index.ts';
-import { addSource, listProducts, listSources, listSyncs, removeSource, saveReleased, type Db, type SourceRow } from '../core/db.ts';
+import { addSource, listProducts, look, note, listSources, listSyncs, removeSource, saveReleased, type Db, type SourceRow } from '../core/db.ts';
 import { sync, type Live } from '../core/sync.ts';
 import { ConnectorError, type Connector, type Context } from '../core/types.ts';
-import type { Board } from '../core/views.ts';
+import { DOWNLOAD, type Board } from '../core/views.ts';
 
 /** The database, and the only way to a store. Secrets go in through `attempt` and never come back out. */
 export interface Desk {
@@ -23,6 +23,7 @@ export function api(desk: Desk, now = () => new Date()): Ask {
   const kind = (id: unknown): Connector => { const c = CONNECTORS.find((x) => x.id === id); if (!c) throw new ConnectorError('missing', 'Unknown connector'); return c; };
   const all: Record<string, Ask> = {
     '/api/board': async () => ({ ...(await board(desk.db, now())), sources: await shown(desk.db), kinds: CONNECTORS.map(({ id, name, fields, steps, capabilities }) => ({ id, name, fields, steps, capabilities })) }),
+    '/api/look': () => turn(async () => ({ from: await look(desk.db, now()) })),
     '/api/sync': (_, body) => turn(async () => sync(desk.db, await live(desk), now, body?.force === true)),
     '/api/connect': async (_, body) => {
       const c = kind(body.connector), values = await tried(c, body.values ?? {}), a = await desk.attempt(c, values);
@@ -51,14 +52,21 @@ export async function live(desk: Desk): Promise<Live[]> {
   return out;
 }
 
+const NAMES = [...DOWNLOAD].map((x) => `'${x}'`).join(', ');
 export async function board(db: Db, now: Date): Promise<Board> {
   const from = new Date(now.getTime() - 200 * 864e5).toISOString().slice(0, 10), icons = new Map((await db.all<any>('SELECT store, product_id, data FROM icons WHERE data IS NOT NULL')).map((x) => [`${x.store}\n${x.product_id}`, x.data as string]));
   return {
     now: now.toISOString(), apps: await db.all('SELECT id, name FROM apps ORDER BY id'), sources: (await listSources(db)).map(({ id, connector }) => ({ id, connector })), products: (await listProducts(db)).map((p) => ({ ...p, icon: icons.get(`${p.store}\n${p.id}`) })),
     releases: await db.all("SELECT 'release' type, store, product_id productId, platform, version, state, raw, created_at createdAt, rollout, seen_at seenAt, released_at releasedAt, released_by releasedBy FROM releases"),
     steps: await db.all('SELECT store, product_id productId, platform, version, state, at FROM release_steps'),
-    reviews: (await db.all<any>('SELECT * FROM reviews')).map((r) => ({ type: 'review', store: r.store, productId: r.product_id, id: r.id, rating: r.rating, title: r.title, body: r.body, author: r.author, place: r.place, version: r.version, at: r.at, ...(r.reply ? { reply: { body: r.reply, at: r.reply_at } } : {}) })),
-    metrics: (await db.all<any>('SELECT * FROM metrics WHERE day >= ?', from)).map((m) => ({ type: 'metric', store: m.store, productId: m.product_id, day: m.day, name: m.name, value: m.value, dims: JSON.parse(m.dims), complete: !!m.complete })),
+    reviews: (await db.all<any>('SELECT * FROM reviews WHERE gone_at IS NULL')).map((r) => ({ type: 'review', store: r.store, productId: r.product_id, id: r.id, rating: r.rating, title: r.title, body: r.body, author: r.author, place: r.place, version: r.version, at: r.at, seenAt: r.seen_at, ...(r.reply ? { reply: { body: r.reply, at: r.reply_at } } : {}) })),
+    changes: await db.all('SELECT store, product_id productId, id, at, rating, title, body FROM review_changes ORDER BY at'),
+    metrics: (await db.all<any>('SELECT * FROM metrics WHERE day >= ?', from)).map((m) => ({ type: 'metric', store: m.store, productId: m.product_id, day: m.day, name: m.name, value: m.value, dims: JSON.parse(m.dims), complete: !!m.complete, seenAt: m.seen_at })),
+    history: {
+      days: await db.all(`SELECT store, product_id productId, day, sum(value) value, min(seen_at) seenAt FROM metrics WHERE name IN (${NAMES}) GROUP BY store, product_id, day`),
+      places: await db.all(`SELECT store, product_id productId, json_extract(dims, '$.country') country, min(day) day FROM metrics WHERE name IN (${NAMES}) AND value > 0 AND country IS NOT NULL GROUP BY store, product_id, country`),
+    },
+    from: await note(db, 'look.from'),
     syncs: await listSyncs(db),
   };
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { card, released, releaseDays, storeDay } from '../src/core/card.ts';
+import { card, released, releaseDays, storeDay, usualReview } from '../src/core/card.ts';
 import { addSource, saveProduct, saveReleased, saveRows } from '../src/core/db.ts';
 import type { Metric, Release } from '../src/core/types.ts';
 import { days, lines, type Board } from '../src/core/views.ts';
@@ -15,7 +15,7 @@ const m = (day: string, name: string, value: number, dims: Record<string, string
 const r = (version: string, state: Release['state'], x: object = {}) => ({ type: 'release' as const, store: 's', productId: 'a', platform: 'ios', version, state, raw: '', seenAt: NOW, ...x });
 /** 2.0 comes on the 10th: 2 downloads a day before, 5 on the day, 3 a day after, given until `last`. */
 const world = (last: string, x: Partial<Board> = {}): Board => ({
-  now: NOW, apps: [{ id: 1, name: 'A' }], sources: [], products: [{ store: 's', id: 'a', name: 'A', platform: 'ios', sourceId: 1, appId: 1 }], steps: [], reviews: [], syncs: [], releases: [r('1.0', 'replaced'), r('2.0', 'live')],
+  now: NOW, apps: [{ id: 1, name: 'A' }], sources: [], products: [{ store: 's', id: 'a', name: 'A', platform: 'ios', sourceId: 1, appId: 1 }], steps: [], reviews: [], changes: [], history: { days: [], places: [] }, from: null, syncs: [], releases: [r('1.0', 'replaced'), r('2.0', 'live')],
   metrics: days(last, Number(last.slice(8))).flatMap((d) => { const n = Number(d.slice(8)), v = n < 10 ? '1.0' : '2.0'; return [m(d, 'installs.first', n < 10 ? 2 : n === 10 ? 5 : 3, { country: 'TR' }), m(d, 'version.first', 1, { version: v }), ...(n >= 10 ? [m(d, 'version.update', 4, { version: '2.0' })] : [])]; }), ...x,
 });
 const of = (b: Board, v: string) => card(b, lines(b, 1).find((l) => l.release.version === v)!);
@@ -41,6 +41,11 @@ test('review time only when both ends were seen', () => {
   const s = (state: any, at: string) => ({ store: 's', productId: 'a', platform: 'ios', version: '2.0', state, at });
   assert.equal(of(world('2026-12-20', { steps: [s('submitted', '2026-12-09T00:00:00Z'), s('approved', '2026-12-09T14:00:00Z')] }), '2.0').review, 14 * 3600_000);
   assert.equal(of(world('2026-12-20', { steps: [s('live', '2026-12-10T14:00:00Z')] }), '2.0').review, null);
+});
+test('the usual review time needs three seen reviews and takes the middle one', () => {
+  const seen = (version: string, hours: number) => [['submitted', 0], ['approved', hours]].map(([state, h]) => ({ store: 's', productId: 'a', platform: 'ios', version, state: state as Release['state'], at: new Date(Date.parse('2026-12-01T00:00:00Z') + Number(h) * 3600_000).toISOString() }));
+  const b = (n: number) => world('2026-12-20', { releases: ['1.1', '1.2', '1.3', '2.0'].map((v) => r(v, 'replaced')), steps: [['1.1', 5], ['1.2', 90], ['1.3', 18]].slice(0, n).flatMap(([v, h]) => seen(v as string, h as number)) }), of2 = (x: Board) => usualReview(x, lines(x, 1).find((l) => l.release.version === '2.0')!);
+  assert.equal(of2(b(2)), null); assert.deepEqual(of2(b(3)), { middle: 18 * 3600_000, of: 3 });
 });
 test('hidden numbers are nowhere on the card, a small difference gets no percent, store text is escaped', () => {
   const c = of(world('2026-12-20'), '2.0'), look = { app: '<b>A', store: 'S', hide: true, say };

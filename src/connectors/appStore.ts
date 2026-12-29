@@ -105,7 +105,7 @@ async function installs(ctx: Context, p: Product, since: string): Promise<Metric
 }
 
 export const appStore: Connector = {
-  id: 'app-store-connect', name: 'App Store Connect', hosts: ['api.appstoreconnect.apple.com'], open: ['itunes.apple.com', ...[1, 2, 3, 4, 5].map((n) => `is${n}-ssl.mzstatic.com`)], page, revision: 1,
+  id: 'app-store-connect', name: 'App Store Connect', hosts: ['api.appstoreconnect.apple.com'], open: ['itunes.apple.com', ...[1, 2, 3, 4, 5].map((n) => `is${n}-ssl.mzstatic.com`)], page, revision: 1, allReviews: true,
   auth: { type: 'app-store-connect', keyId: 'keyId', issuerId: 'issuerId', privateKey: 'privateKey' },
   fields: [
     { key: 'privateKey', label: 'API key file (.p8)', kind: 'file', secret: true },

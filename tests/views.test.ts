@@ -14,7 +14,7 @@ import { CONNECTOR_TR, LANGS, speaker } from '../src/window/text.ts';
 const NOW = '2026-12-25T09:00:00Z', prod = (store: string, id: string, appId: number) => ({ store, id, appId, sourceId: 1, name: id, platform: 'x' });
 const m = (store: string, productId: string, day: string, value: number, country = 'TR', name = 'installs.first') => ({ type: 'metric' as const, store, productId, day, name, value, dims: { country }, complete: true });
 const r = (store: string, productId: string, version: string, state: Release['state']) => ({ type: 'release' as const, store, productId, platform: 'x', version, state, raw: '', seenAt: NOW });
-const board = (x: Partial<Board>): Board => ({ now: NOW, apps: [{ id: 1, name: 'A' }, { id: 2, name: 'B' }], sources: [], products: [prod('s', 'a', 1), prod('s', 'b', 2)], releases: [], steps: [], reviews: [], metrics: [], syncs: [], ...x });
+const board = (x: Partial<Board>): Board => ({ now: NOW, apps: [{ id: 1, name: 'A' }, { id: 2, name: 'B' }], sources: [], products: [prod('s', 'a', 1), prod('s', 'b', 2)], releases: [], steps: [], reviews: [], changes: [], history: { days: [], places: [] }, from: null, metrics: [], syncs: [], ...x });
 
 test('a day the store has not given is empty, a day without downloads is zero', () => {
   const b = board({ metrics: [m('s', 'a', '2026-12-20', 4), m('s', 'a', '2026-12-22', 2)] });

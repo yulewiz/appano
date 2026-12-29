@@ -52,6 +52,8 @@ export interface Connector {
   /** Steps shown in the connect window, in order. */
   steps: string[];
   capabilities: Capability[];
+  /** `read` brings every review the store has, not only the newest ones. */
+  allReviews?: boolean;
   /** How often it makes sense to ask, and how far back the source goes. */
   everyMinutes: number; historyDays: number | null;
   products(ctx: Context): Promise<Product[]>;
