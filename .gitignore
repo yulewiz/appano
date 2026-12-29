@@ -12,3 +12,5 @@ src-tauri/gen/schemas/
 src-tauri/alone.js
 store/raw/
 store/shots/
+store/play/raw/
+store/play/shots/

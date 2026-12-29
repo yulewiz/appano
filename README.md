@@ -17,9 +17,9 @@ The apps in the pictures are made up. [Site](https://yulewiz.github.io/appano/) 
 | **Mac** (macOS 14 or newer, Apple and Intel) | [Appano-mac.dmg](https://github.com/yulewiz/appano/releases/latest/download/Appano-mac.dmg) |
 | **Windows** (10 and 11) | [Appano-windows-setup.exe](https://github.com/yulewiz/appano/releases/latest/download/Appano-windows-setup.exe) |
 | **iPhone** | on its way to the App Store |
-| **Android** | in testing |
+| **Android** (9 or newer) | [Appano-android.apk](https://github.com/yulewiz/appano/releases/latest/download/Appano-android.apk), on its way to Google Play |
 
-The Windows file is not signed, so Windows warns the first time: More info, then Run anyway. It is built in the open by [GitHub](https://github.com/yulewiz/appano/actions), the release lists its checksum.
+The Windows file is not signed, so Windows warns the first time: More info, then Run anyway. An Android phone asks once if your browser may install apps. It is built in the open by [GitHub](https://github.com/yulewiz/appano/actions), the release lists its checksum.
 
 It is open source, it has no account and no server of its own: your keys stay in the keychain of your device and your numbers stay in a file on it. It can only read, it never changes anything in a store. More in [Privacy](docs/privacy.md).
 
