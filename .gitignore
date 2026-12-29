@@ -4,5 +4,6 @@ dist/
 *.p8
 *.json.key
 *.sqlite
+*.db*
 .env*
 /local/

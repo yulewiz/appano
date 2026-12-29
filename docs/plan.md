@@ -17,10 +17,10 @@
 - What a source does not give is said in words, not shown as zero.
 
 ## Order
-1. Connectors: App Store Connect, Google Play (done: versions, reviews; App Store downloads need a live check with a vendor number). Next: Play download reports (Cloud Storage bucket), Play vitals.
-2. Database and the sync loop: last success per capability, backfill, retry.
+1. Connectors: App Store Connect, Google Play (done: versions, reviews, downloads; both download readers need a live check). Next: Play vitals.
+2. Database and the sync loop (done: last success per capability, waiting after trouble, 90 days on the first visit). Next: backfill up to a year.
 3. Shell: keychain, signing, tray, notifications, start with the computer.
-4. Pages in this order: Connections, Today, Versions, Reviews, Downloads. Then the release card.
+4. Pages: Connections, Today, Versions, Reviews, Downloads (done, in `src/window`, served by `src/desk` until the shell exists). Then the release card, moving a store page to another app, settings.
 5. Mac signing and notarization, Windows signing, updates.
 
 Later: revenue (RevenueCat, Stripe), your own numbers (JSON address, SQL), crashes (Sentry), posts, site, viewing from the phone.

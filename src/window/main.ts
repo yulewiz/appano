@@ -1,0 +1,192 @@
+// The window. It holds no secret and no rule: it asks the desk for the board, works out the pages with src/core/views and
+// draws them. Text from the stores is always escaped.
+import type { Field } from '../core/types.ts';
+import { byVersion, countries, dayOf, days, downloads, freshness, IN_STORE, inStore, lines, onTheWay, releaseDays, reviews, shift, sum, tasks, type Board, type Series, type VersionLine } from '../core/views.ts';
+import { draw, type ChartInput } from './chart.ts';
+import { LANGS, speaker, type Key, type Lang } from './text.ts';
+
+interface Kind { id: string; name: string; fields: Field[]; steps: string[]; capabilities: string[] }
+type Data = Omit<Board, 'sources'> & { sources: { id: number; connector: string; fields: Record<string, string> }[]; kinds: Kind[] };
+type Page = 'today' | 'versions' | 'downloads' | 'reviews' | 'connections';
+
+const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T, token = document.querySelector<HTMLMetaElement>('meta[name=appano]')!.content;
+const esc = (s: unknown): string => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const lang: Lang = ((navigator.languages ?? [navigator.language]).map((l) => l.slice(0, 2)).find((l) => l in LANGS) ?? 'en') as Lang;
+const say = speaker(lang), { t, num, date, place, conn } = say;
+document.documentElement.lang = lang;
+
+const STORE: Record<string, string> = { 'app-store': 'App Store', 'google-play': 'Google Play' }, storeName = (s: string) => STORE[s] ?? s;
+const HOME: Record<string, string> = { 'app-store': 'https://appstoreconnect.apple.com/apps', 'google-play': 'https://play.google.com/console' };
+const see = { app: null as number | null, page: 'today' as Page, span: 30, store: '', country: '', previous: false, stars: '' as '' | 'open' | 'all' | 'low', review: '' };
+let data: Data, busy = false, charts: { id: string; input: ChartInput }[] = [];
+
+const icon = (d: string, size = 26) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const ICON: Record<Page | 'all', string> = {
+  all: '<path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/>', today: '<path d="M3 4h18v9H3zM12 13v8M8 21h8M7 8.5h6"/>', versions: '<path d="M3 13l18-9-6 17-4-7zM11 14l10-10"/>',
+  downloads: '<path d="M12 3v12M7 11l5 5 5-5M4 20h16"/>', reviews: '<path d="M4 4h16v12h-9l-5 4v-4H4z"/><path d="M8 8.5h8M8 12h5"/>', connections: '<path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 01-12 0zM12 17v4"/>',
+};
+const PAGES: Page[] = ['today', 'versions', 'downloads', 'reviews'];
+
+async function ask(path: string, body?: unknown): Promise<any> {
+  const r = await fetch(path, { method: body ? 'POST' : 'GET', headers: { 'x-appano': token, ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined }), j = await r.json();
+  if (!r.ok) throw new Error(j.error ?? t('error'));
+  return j;
+}
+const toast = (s: string) => { const x = el('toast'); x.textContent = s; x.style.visibility = 'visible'; setTimeout(() => (x.style.visibility = 'hidden'), 3500); };
+const tile = (name: string) => `<div class="tile" aria-hidden="true">${esc([...name][0]?.toLocaleUpperCase(lang))}</div>`;
+const appName = (id: number) => data.apps.find((a) => a.id === id)?.name ?? '';
+const trouble = (x: string) => t(`e${x[0].toUpperCase()}${x.slice(1)}` as Key);
+const TONE: Record<string, [string, string]> = { preparing: ['--grey', 'wait'], submitted: ['--a', 'wait'], in_review: ['--a', 'wait'], rejected: ['--bad', 'no'], approved: ['--good', 'wait'], live: ['--good', ''], rolling_out: ['--good', 'wait'], halted: ['--bad', 'no'], replaced: ['--grey', ''], unknown: ['--grey', 'wait'] };
+const state = (s: string) => `<span class="state ${TONE[s][1]}" style="--c:var(${TONE[s][0]})">${t(s as Key)}</span>`;
+
+/** The span ends at the last day a store has given, or yesterday when nothing is in: today is never complete. */
+const lastDay = () => shift(dayOf(new Date(data.now)), -1);
+const series = (n = see.span, app = see.app, back = 0): Series[] => downloads(data, app, days(shift(lastDay(), -back), n), see.page === 'downloads' ? see.country : '').filter((s) => see.page !== 'downloads' || !see.store || s.store === see.store);
+/** The newest n days that every store has given, so two periods are always compared at the same length. */
+function whole(app: number | null, n: number): { now: Series[]; before: Series[]; last: string } | null {
+  const lasts = series(1, app).map((s) => s.last).filter((x): x is string => !!x).sort();
+  if (!lasts.length) return null;
+  const pick = (end: string) => downloads(data, app, days(end, n), see.page === 'downloads' ? see.country : '').filter((s) => see.page !== 'downloads' || !see.store || s.store === see.store);
+  return { now: pick(lasts[0]), before: pick(shift(lasts[0], -n)), last: lasts[0] };
+}
+const total = (s: Series[]) => sum(s.flatMap((x) => x.values)), known = (s: Series[]) => s.length > 0 && s.every((x) => x.values.every((v) => v !== null));
+
+function chart(id: string, s: Series[], before?: (number | null)[]): string {
+  const marks = releaseDays(data, see.app).filter((m) => !see.store || see.page !== 'downloads' || m.store === see.store).map((m) => ({ day: m.day, label: `${m.label}, ${storeName(m.store)}` }));
+  charts.push({ id, input: { series: s, names: s.map((x) => storeName(x.store)), before, marks, say } });
+  return `<div class="legend">${s.map((x, i) => `<span><i style="background:var(--${'ab'[i] ?? 'grey'})"></i>${esc(storeName(x.store))}</span>`).join('')}${before ? `<span><i class="line" style="background:var(--grey)"></i>${t('previous')}</span>` : ''}${marks.length ? `<span><i class="up"></i>${t('release')}</span>` : ''}</div>
+<div class="chart" id="${id}"><svg role="img" aria-label="${t('total')}"></svg><div class="tip"></div></div>${s.some((x) => x.values.at(-1) === null) ? `<p class="note">${t('chartNote')}</p>` : ''}`;
+}
+const mini = (v: number[]) => { const m = Math.max(1, ...v); return `<svg width="${v.length * 8}" height="34" aria-hidden="true">${v.map((x, i) => `<rect x="${i * 8}" y="${34 - (x / m) * 32}" width="6" height="${(x / m) * 32}" rx="1.5" fill="var(--${i > v.length - 8 ? 'a' : 'grey'})"/>`).join('')}</svg>`; };
+const empty = (b: string, p: string) => `<div class="empty">${icon(ICON.connections, 34)}<b>${b}</b><p>${p}</p><button class="btn" data-page="connections">${t('connections')}</button></div>`;
+const seg = () => `<div class="seg" role="group">${[7, 30, 90].map((n) => `<button data-span="${n}" aria-pressed="${see.span === n}">${t('days', { n })}</button>`).join('')}</div>`;
+
+const PAGE: Record<Page, () => { body: string; tools?: string }> = {
+  today() {
+    const list = tasks(data, see.app).map((x) => {
+      if (x.kind === 'reviews') return [x.app.name, t('tReviews', { a: x.app.name, n: x.count }), t('worst', { n: x.worst }), `<button class="btn soft" data-page="reviews" data-pick="${x.app.id}">${t('see')}</button>`];
+      if (x.kind === 'connection') return [x.product.name, t('tConn', { s: `${storeName(x.product.store)}, ${t(`${x.sync.capability}_` as Key)}` }), trouble(x.sync.trouble!), `<button class="btn soft" data-page="connections">${t('see')}</button>`];
+      const s = storeName(x.line.product.store), k = { rejected: 'tRejected', approved: 'tApproved', halted: 'tHalted' }[x.kind] as Key;
+      return [x.line.app.name, `${t(k, { a: x.line.app.name, v: x.line.release.version })}, ${s}`, t(`${x.kind}Note` as Key, { s }), `<a class="btn soft" target="_blank" rel="noreferrer" href="${HOME[x.line.product.store] ?? '#'}">${t('open')}</a>`];
+    });
+    const all = lines(data, null), rows = data.apps.filter((a) => see.app === null || a.id === see.app).map((a) => {
+      const way = onTheWay(all.filter((l) => l.app.id === a.id)), w = whole(a.id, 7), two = whole(a.id, 14);
+      return `<tr data-app="${a.id}"><td><div class="who">${tile(a.name)}<div><b>${esc(a.name)}</b><small>${data.products.filter((p) => p.appId === a.id).map((p) => storeName(p.store)).join(', ')}</small></div></div></td>
+<td>${way.length ? way.map((l) => `${state(l.release.state)}<small>${esc(l.release.version)}, ${storeName(l.product.store)}</small>`).join('') : `<span class="note">${t('noWay')}</span>`}</td><td class="n">${w ? `<b>${num(total(w.now))}</b><small>${date(w.last)}</small>` : `<span class="note">${t('notGiven')}</span>`}</td><td class="wide">${two ? mini(two.now[0].days.map((_, i) => sum(two.now.map((s) => s.values[i])))) : ''}</td></tr>`;
+    });
+    const s = series();
+    return { tools: s.length ? seg() : '', body: `<h2>${t('waiting')}</h2>${list.length ? `<ul class="rows">${list.map(([a, b, p, k]) => `<li>${tile(a)}<div><b>${esc(b)}</b><p>${esc(p)}</p></div>${k}</li>`).join('')}</ul>` : `<p class="note">${t('nothing')}</p>`}
+<h2>${see.app === null ? t('apps', { n: data.apps.length }) : esc(appName(see.app))}</h2><div class="scroll"><table><thead><tr><th>${t('app')}</th><th>${t('onWay')}</th><th class="n">${t('last7')}</th><th class="wide">${t('last14')}</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>
+<h2>${t('downloads')}</h2>${s.length ? chart('c1', s) : empty(t('noDownloads'), t('noDownloadsNote'))}` };
+  },
+  versions() {
+    const all = lines(data, see.app), way = onTheWay(all), STEPS = ['preparing', 'submitted', 'in_review', 'approved', 'live'] as const;
+    const row = (l: VersionLine) => { const s = l.release.state, at = s === 'rejected' ? 2 : STEPS.indexOf(s as any); return `<li style="align-items:start">${tile(l.app.name)}<div><b>${esc(l.app.name)} ${esc(l.release.version)}, ${storeName(l.product.store)}</b><p>${l.since ? t('sinceFor', { s: t(s as Key), t: say.span(Date.parse(data.now) - Date.parse(l.since)) }) : t(s as Key)}</p>
+<ol class="steps" style="--c:var(${TONE[s][0]})">${STEPS.map((x, i) => `<li class="${i < at ? 'past' : i === at ? 'now' : ''}">${t(i === at ? (s as Key) : x)}</li>`).join('')}</ol></div><a class="btn soft" target="_blank" rel="noreferrer" href="${HOME[l.product.store] ?? '#'}">${t('open')}</a></li>`; };
+    const share = (l: VersionLine) => (l.release.rollout === undefined || l.release.rollout === null ? `<span class="note">${t('playShare')}</span>` : `<div class="share"><div><i style="width:${l.release.rollout}%"></i></div><span>${l.release.rollout >= 100 ? t('wholeNote') : t('shareNote', { n: l.release.rollout })}</span></div>`);
+    const old = all.filter((l) => !way.includes(l) && !IN_STORE.includes(l.release.state)).sort((a, b) => (b.release.createdAt ?? '').localeCompare(a.release.createdAt ?? '') || byVersion(b.release.version, a.release.version));
+    return { body: `<h2>${t('onWay')}</h2>${way.length ? `<ul class="rows">${way.map(row).join('')}</ul>` : `<p class="note">${t('noVersions')}</p>`}
+<h2>${t('inStore')}</h2><div class="scroll"><table><thead><tr><th>${t('app')}</th><th>${t('store')}</th><th class="n">${t('version')}</th><th>${t('share')}</th></tr></thead><tbody>${inStore(all).map((l) => `<tr><td><div class="who">${tile(l.app.name)}<b>${esc(l.app.name)}</b></div></td><td>${storeName(l.product.store)}</td><td class="n"><b>${esc(l.release.version)}</b></td><td>${share(l)}</td></tr>`).join('')}</tbody></table></div>
+${old.length ? `<h2>${t('history')}</h2><div class="scroll"><table><thead><tr><th>${t('version')}</th><th>${t('store')}</th><th>${t('created')}</th><th></th></tr></thead><tbody>${old.map((l) => `<tr><td><b>${esc(l.app.name)} ${esc(l.release.version)}</b></td><td>${storeName(l.product.store)}</td><td>${l.release.createdAt ? date(l.release.createdAt.slice(0, 10)) : ''}</td><td>${state(l.release.state)}</td></tr>`).join('')}</tbody></table></div>` : ''}` };
+  },
+  downloads() {
+    const stores = downloads(data, see.app, [lastDay()]).map((s) => s.store);
+    if (!stores.length) return { body: empty(t('noDownloads'), t('noDownloadsNote')) };
+    if (see.store && !stores.includes(see.store)) see.store = '';
+    const span = days(lastDay(), see.span), all = countries(data, see.app, days(lastDay(), 90)), s = series(), w = whole(see.app, see.span), before = w && known(w.before) ? total(w.before) : null, daily = w ? w.now[0].days.map((_, i) => sum(w.now.map((x) => x.values[i]))) : [];
+    const old = see.previous ? series(see.span, see.app, see.span) : [], list = countries({ ...data, metrics: data.metrics.filter((m) => !see.store || m.store === see.store) }, see.app, span), rest = sum(list.slice(10).map((x) => x.value)), most = Math.max(1, ...list.map((x) => x.value), rest), whole_ = sum(list.map((x) => x.value));
+    const bar = (a: string, v: number) => `<li><span>${esc(a)}</span><div><i style="width:${(v / most) * 100}%"></i></div><b>${num(v)}<small>${num((v / whole_) * 100)}%</small></b></li>`;
+    return { tools: seg(), body: `<div class="filters"><div class="chips"><button data-store="" aria-pressed="${!see.store}">${t('allStores')}</button>${stores.map((x) => `<button data-store="${x}" aria-pressed="${see.store === x}">${storeName(x)}</button>`).join('')}</div>
+<select id="country" aria-label="${t('countries')}"><option value="">${t('allCountries')}</option>${all.map((x) => `<option value="${esc(x.country)}" ${see.country === x.country ? 'selected' : ''}>${esc(place(x.country))}</option>`).join('')}</select><label><button class="switch" role="switch" aria-checked="${see.previous}" id="previous" aria-label="${t('previous')}"></button>${t('previous')}</label></div>
+${w ? `<div class="stats"><div><span>${t('total')}</span><strong>${num(total(w.now))}</strong><i>${before === null ? '' : t('before', { n: see.span, m: num(before) })}</i></div><div><span>${t('average')}</span><strong>${num(total(w.now) / see.span, 1)}</strong><i>${t('best', { n: Math.max(...daily) })}</i></div><div><span>${t('lastIn')}</span><strong>${date(w.last)}</strong><i>${t('lastNote')}</i></div><div><span>${t('countries')}</span><strong>${num(list.length)}</strong></div></div>` : ''}
+${s.length ? chart('c1', s, see.previous && old.length ? old[0].days.map((_, i) => (old.some((x) => x.values[i] === null) ? null : sum(old.map((x) => x.values[i])))) : undefined) : ''}
+${list.length && !see.country ? `<h2>${t('countries')}</h2><ul class="bars">${list.slice(0, 10).map((x) => bar(place(x.country), x.value)).join('')}${rest ? bar(t('other'), rest) : ''}</ul>` : ''}` };
+  },
+  reviews() {
+    const all = reviews(data, see.app), show = see.stars || (all.some((r) => !r.reply) ? 'open' : 'all'), list = all.filter((r) => (show === 'open' ? !r.reply : show === 'low' ? r.rating <= 3 : true)), one = list.find((r) => `${r.store}|${r.id}` === see.review) ?? list[0], stars = (n: number) => `<span class="stars" role="img" aria-label="${t('stars', { n })}">${'★'.repeat(n)}${'☆'.repeat(5 - n)}</span>`;
+    const app = (r: typeof all[number]) => appName(data.products.find((p) => p.store === r.store && p.id === r.productId)!.appId), meta = (r: typeof all[number]) => `<div class="meta">${stars(r.rating)}<span>${esc(app(r))}</span><span>${storeName(r.store)}</span>${r.place ? `<span>${esc(place(r.place))}</span>` : ''}<span>${date(r.at)}</span></div>`;
+    return { body: `<div class="filters"><div class="chips">${([['open', 'open_'], ['all', 'everything'], ['low', 'low']] as const).map(([v, k]) => `<button data-stars="${v}" aria-pressed="${show === v}">${t(k)}</button>`).join('')}</div></div>
+${one ? `<div class="split"><ul>${list.map((r) => `<li><button data-review="${esc(`${r.store}|${r.id}`)}" aria-pressed="${r === one}">${r.title ? `<b>${esc(r.title)}</b>` : ''}${meta(r)}<p>${esc(r.body)}</p></button></li>`).join('')}</ul><div class="one"><h2>${esc(one.title || app(one))}</h2>${meta(one)}<blockquote>${esc(one.body)}</blockquote>${one.reply ? `<h3>${t('yourReply')}</h3><p class="reply">${esc(one.reply.body)}</p>` : `<a class="btn" target="_blank" rel="noreferrer" href="${HOME[one.store] ?? '#'}">${t('replyThere', { s: storeName(one.store) })}</a>`}</div></div>` : `<p class="note">${t('noReviews')}</p>`}
+${data.products.some((p) => p.store === 'google-play') ? `<p class="note" style="margin-top:26px">${t('playWeek')}</p>` : ''}` };
+  },
+  connections() {
+    const source = (s: Data['sources'][number]) => { const k = data.kinds.find((x) => x.id === s.connector), own = data.products.filter((p) => p.sourceId === s.id), gap = data.syncs.some((y) => y.trouble === 'missing' && own.some((p) => p.id === y.productId && p.store === y.store)); return `<li><div><b>${esc(k?.name ?? s.connector)}</b><p class="note">${own.map((p) => esc(p.name)).join(', ')}</p></div><div class="line" style="margin:0">${k?.fields.some((f) => f.optional) ? `<button class="btn${gap ? '' : ' soft'}" data-fill="${s.id}">${t('complete')}</button>` : ''}<button class="btn soft" data-drop="${s.id}">${t('disconnect')}</button></div><div class="can">${(k?.capabilities ?? []).map((c) => { const x = data.syncs.find((y) => y.capability === c && own.some((p) => p.id === y.productId && p.store === y.store)), name = t(`${c}_` as Key); return !x ? `<span class="off">${name}</span>` : x.trouble === 'missing' ? `<span class="off">${name}, ${t('capMissing')}</span>` : x.trouble ? `<span class="bad">${name}: ${trouble(x.trouble)}</span>` : `<span>${name}, ${say.ago(x.okAt!, data.now)}</span>`; }).join('')}</div></li>`; };
+    return { body: `${data.sources.length ? `<h2>${t('connected')}</h2><ul class="links">${data.sources.map(source).join('')}</ul>` : ''}<h2>${t('connect')}</h2><ul class="links">${data.kinds.map((k) => `<li><div><b>${esc(k.name)}</b><p class="note">${t('needs', { l: k.fields.filter((f) => !f.optional).map((f) => conn(f.label)).join(', ') })}</p></div><button class="btn" data-connect="${k.id}">${t('connect')}</button><div class="can">${k.capabilities.map((c) => `<span class="off">${t(`${c}_` as Key)}</span>`).join('')}</div></li>`).join('')}</ul><p class="note" style="margin-top:18px">${t('readOnly')}</p>` };
+  },
+};
+
+function render(): void {
+  charts = [];
+  if (see.app !== null && !data.apps.some((a) => a.id === see.app)) see.app = null;
+  const page = data.sources.length ? see.page : 'connections', waiting = { reviews: reviews(data, see.app).filter((r) => !r.reply).length, versions: tasks(data, see.app).filter((x) => 'line' in x).length } as Partial<Record<Page, number>>, f = freshness(data, see.app), { body, tools } = PAGE[page]();
+  el('rail').innerHTML = `<button class="tile all" data-pick="" aria-pressed="${see.app === null}" aria-label="${t('all')}" title="${t('all')}">${icon(ICON.all, 24)}</button>${data.apps.map((a) => `<button class="tile" data-pick="${a.id}" aria-pressed="${see.app === a.id}" aria-label="${esc(a.name)}" title="${esc(a.name)}">${esc([...a.name][0]?.toLocaleUpperCase(lang))}</button>`).join('')}`;
+  const link = (p: Page) => `<a href="#${p}" ${p === page ? 'aria-current="page"' : ''}>${icon(ICON[p], 22)}<span>${t(p)}</span>${waiting[p] ? `<em>${waiting[p]}</em>` : ''}</a>`;
+  el('nav').innerHTML = `<header><b>${see.app === null ? t('all') : esc(appName(see.app))}</b><span>${see.app === null ? t('apps', { n: data.apps.length }) : ''}</span></header>${data.sources.length ? PAGES.map(link).join('') : ''}<div class="low">${link('connections')}</div>`;
+  el('main').innerHTML = `<div><div class="head"><div class="sign">${icon(ICON[page], 30)}</div><h1>${data.sources.length ? t(page) : t('firstTitle')}</h1>${tools ?? ''}</div>
+<div class="fresh">${data.sources.length ? `<span>${f.oldest ? t('fresh', { t: say.ago(f.oldest, data.now) }) : t('never')}</span><button id="refresh" ${busy ? 'disabled' : ''}>${t(busy ? 'refreshing' : 'refresh')}</button>${f.broken.length && page !== 'connections' ? `<button class="bad" data-page="connections">${t('broken', { n: f.broken.length })}</button>` : ''}` : `<span>${t('firstNote')}</span>`}</div>${body}</div>`;
+  for (const c of charts) draw(el(c.id), c.input);
+}
+
+async function load(): Promise<void> { data = await ask('/api/board'); render(); }
+async function refresh(force: boolean): Promise<void> {
+  if (busy) return;
+  busy = true; render();
+  try { await ask('/api/sync', { force }); if (force) toast(t('done')); } catch (e) { toast((e as Error).message); }
+  busy = false; await load();
+}
+
+const field = (f: Field): string => `<label for="f-${f.key}">${esc(conn(f.label))}${f.optional ? ` <span class="note">${t('optional')}</span>` : ''}</label><input id="f-${f.key}" name="${f.key}" ${f.kind === 'file' ? 'type="file"' : 'type="text" autocomplete="off" spellcheck="false"'} ${f.optional ? '' : 'required'}>${f.help ? `<p class="note">${esc(conn(f.help))}</p>` : ''}`;
+function fill(id: number): void {
+  const s = data.sources.find((x) => x.id === id)!, k = data.kinds.find((x) => x.id === s.connector)!, d = el<HTMLDialogElement>('dialog'), list = k.fields.filter((f) => f.optional && !f.secret);
+  d.innerHTML = `<h2 id="dialog-title">${esc(k.name)}</h2><form>${list.map(field).join('')}<div class="line"><button class="btn">${t('save')}</button><button class="btn soft" type="button" data-close>${t('cancel')}</button></div></form>`;
+  const form = d.querySelector('form')!, value = (f: Field) => form.elements.namedItem(f.key) as HTMLInputElement;
+  for (const f of list) value(f).value = s.fields[f.key] ?? '';
+  form.onsubmit = async (e) => { e.preventDefault(); await ask('/api/fields', { id, values: Object.fromEntries(list.map((f) => [f.key, value(f).value])) }); d.close(); await refresh(false); };
+  d.showModal();
+}
+function connect(k: Kind): void {
+  const d = el<HTMLDialogElement>('dialog');
+  d.innerHTML = `<h2 id="dialog-title">${esc(k.name)}</h2><ol>${k.steps.map((s) => `<li>${esc(conn(s))}</li>`).join('')}</ol><form>${k.fields.map(field).join('')}<p class="note" style="margin-top:14px">${t('readOnly')}</p><p class="bad" role="alert"></p><div class="line"><button class="btn">${t('connect')}</button><button class="btn soft" type="button" data-close>${t('cancel')}</button></div></form>`;
+  const form = d.querySelector('form')!, go = form.querySelector<HTMLButtonElement>('.btn')!, bad = form.querySelector('.bad')!;
+  form.onsubmit = async (e) => {
+    e.preventDefault(); go.disabled = true; go.textContent = t('checking'); bad.textContent = '';
+    try {
+      const values: Record<string, string> = {};
+      for (const f of k.fields) { const i = form.elements.namedItem(f.key) as HTMLInputElement; values[f.key] = f.kind === 'file' ? (await i.files?.[0]?.text()) ?? '' : i.value.trim(); }
+      await ask('/api/connect', { connector: k.id, values }); d.close(); see.page = 'today'; location.hash = 'today'; await load();
+    } catch (x) { bad.textContent = (x as Error).message; }
+    go.disabled = false; go.textContent = t('connect');
+  };
+  d.showModal();
+}
+function drop(id: number): void {
+  const s = data.sources.find((x) => x.id === id)!, name = data.kinds.find((k) => k.id === s.connector)?.name ?? '', d = el<HTMLDialogElement>('dialog');
+  d.innerHTML = `<h2 id="dialog-title">${t('disconnect')}</h2><p>${esc(t('sure', { s: name }))}</p><div class="line"><button class="btn" id="yes">${t('disconnect')}</button><button class="btn soft" data-close>${t('cancel')}</button></div>`;
+  d.showModal(); el('yes').onclick = async () => { await ask('/api/disconnect', { id }); d.close(); await load(); };
+}
+
+document.addEventListener('click', (e) => {
+  const b = (e.target as Element).closest<HTMLElement>('button,[data-app]'); if (!b) return;
+  const v = b.dataset;
+  if (b.hasAttribute('data-close')) return el<HTMLDialogElement>('dialog').close();
+  if (v.connect) return connect(data.kinds.find((k) => k.id === v.connect)!);
+  if (v.drop) return drop(Number(v.drop));
+  if (v.fill) return fill(Number(v.fill));
+  if (b.id === 'refresh') return void refresh(true);
+  if (b.id === 'previous') see.previous = !see.previous;
+  if (v.pick !== undefined) see.app = v.pick ? Number(v.pick) : null;
+  if (v.app) see.app = Number(v.app);
+  if (v.span) see.span = Number(v.span);
+  if (v.store !== undefined) see.store = v.store;
+  if (v.stars) { see.stars = v.stars as typeof see.stars; see.review = ''; }
+  if (v.review) see.review = v.review;
+  if (v.page) { location.hash = v.page; see.page = v.page as Page; }
+  if (b.closest('form,dialog')) return;
+  render();
+});
+document.addEventListener('change', (e) => { const x = e.target as HTMLSelectElement; if (x.id === 'country') { see.country = x.value; render(); } });
+const route = () => { const h = location.hash.slice(1) as Page; if (h in PAGE) see.page = h; };
+addEventListener('hashchange', () => { route(); render(); el('main').scrollTop = 0; });
+addEventListener('resize', () => { for (const c of charts) draw(el(c.id), c.input); });
+route(); await load(); void refresh(false);
+setInterval(() => void refresh(false), 5 * 60_000);

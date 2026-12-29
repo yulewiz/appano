@@ -1,4 +1,5 @@
 import { ensure } from '../core/errors.ts';
+import { twoLetters } from '../core/places.ts';
 import { ConnectorError, type Connector, type Context, type Metric, type Product, type Release, type ReleaseState, type Review } from '../core/types.ts';
 
 const API = 'https://api.appstoreconnect.apple.com';
@@ -50,7 +51,7 @@ async function reviews(ctx: Context, p: Product, since: string): Promise<Review[
     for (const r of d.data ?? []) {
       const a = r.attributes, x: any = rep.get(r.relationships?.response?.data?.id);
       if (a.createdDate.slice(0, 10) < since) return out;
-      out.push({ type: 'review', store: 'app-store', productId: p.id, id: r.id, rating: a.rating, title: a.title ?? undefined, body: a.body ?? '', author: a.reviewerNickname ?? undefined, place: a.territory ?? undefined, at: a.createdDate, ...(x ? { reply: { body: x.responseBody, at: x.lastModifiedDate } } : {}) });
+      out.push({ type: 'review', store: 'app-store', productId: p.id, id: r.id, rating: a.rating, title: a.title ?? undefined, body: a.body ?? '', author: a.reviewerNickname ?? undefined, place: a.territory ? twoLetters(a.territory) : undefined, at: a.createdDate, ...(x ? { reply: { body: x.responseBody, at: x.lastModifiedDate } } : {}) });
     }
     url = d.links?.next; query = undefined;
   }
@@ -79,8 +80,11 @@ async function installs(ctx: Context, p: Product, since: string): Promise<Metric
   for (let d = from; d <= end; d = new Date(d.getTime() + 864e5)) {
     const day = d.toISOString().slice(0, 10);
     const r = await ctx.get(`${API}/v1/salesReports`, { 'filter[frequency]': 'DAILY', 'filter[reportType]': 'SALES', 'filter[reportSubType]': 'SUMMARY', 'filter[vendorNumber]': vendor, 'filter[reportDate]': day });
-    if (r.status === 404) continue; // no sales that day, or the report is not ready yet
-    out.push(...parseSales(ensure(r, 'Downloads').text(), p.id, day));
+    // 404 means "nothing sold" or "not ready yet". A report is ready within a few days, so an older 404 is a real zero.
+    const late = r.status === 404 && end.getTime() - d.getTime() < 3 * 864e5;
+    if (late) continue;
+    const rows = r.status === 404 ? [] : parseSales(ensure(r, 'Downloads').text(), p.id, day);
+    out.push(...(rows.length ? rows : [{ type: 'metric', store: 'app-store', productId: p.id, day, name: 'installs.first', value: 0, complete: true } as Metric]));
   }
   return out;
 }
@@ -98,7 +102,7 @@ export const appStore: Connector = {
   capabilities: ['releases', 'reviews', 'installs'], everyMinutes: 60, historyDays: 365,
   async products(ctx) {
     const d = await get(ctx, '/v1/apps', { limit: '200', 'fields[apps]': 'name,bundleId' }, 'Apps');
-    return (d.data ?? []).map((a: any) => ({ store: 'app-store', id: a.id, name: a.attributes.name, platform: 'ios' }));
+    return (d.data ?? []).map((a: any) => ({ store: 'app-store', id: a.id, name: a.attributes.name, platform: 'ios', bundle: a.attributes.bundleId }));
   },
   async read(ctx, capability, product, since) {
     if (capability === 'releases') return releases(ctx, product);

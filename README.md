@@ -4,16 +4,24 @@ Every app you ship, on one board: which version is in review, how many people do
 
 Appano is a desktop app (Mac and Windows). It is open source, it has no account and no server of its own: your keys stay in your computer's keychain and your numbers stay in a file on your disk.
 
-**Status: early.** The connectors below read real data. The window you will click on is a draft: open `docs/draft.html`.
+**Status: early.** The connectors, the database and the first five pages work on your own data. The installable app is not there yet: for now a local server opens the window in your browser.
+
+```bash
+npm install
+npm run demo    # made up apps, no key needed
+npm start       # your own apps: http://127.0.0.1:4517
+```
+
+`npm start` keeps typed keys in the macOS keychain. The database is one file in `~/Library/Application Support/Appano`.
 
 | Connector | Reads | You need |
 |---|---|---|
 | App Store Connect | versions and review state, phased release, reviews and replies, daily downloads | an API key (.p8), key ID, issuer ID; the vendor number for downloads |
-| Google Play | versions and review state, reviews of the last week | a service account file (JSON), the package name |
+| Google Play | versions and review state, reviews of the last week, daily downloads (3 to 7 days late) | a service account file (JSON), the package name; the report address and the permission "View app information" for downloads |
 
 ## Try a connector with your own keys
 
-Node 24 or newer, nothing to install:
+Node 24 or newer:
 
 ```bash
 node tools/try.ts google-play serviceAccount=@/path/account.json packageName=com.example.app

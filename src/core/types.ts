@@ -17,7 +17,8 @@ export type Auth =
 
 export type ReleaseState = 'preparing' | 'submitted' | 'in_review' | 'rejected' | 'approved' | 'rolling_out' | 'live' | 'halted' | 'replaced' | 'unknown';
 
-export interface Product { store: string; id: string; name: string; platform: string }
+/** `bundle`: bundle identifier or package name. The same one in two stores is the same app. */
+export interface Product { store: string; id: string; name: string; platform: string; bundle?: string }
 export interface Release { type: 'release'; store: string; productId: string; version: string; platform: string; state: ReleaseState; raw: string; createdAt?: string; rollout?: number }
 export interface Review { type: 'review'; store: string; productId: string; id: string; rating: number; title?: string; body: string; author?: string; place?: string; version?: string; at: string; reply?: { body: string; at?: string } }
 /** One number for one day. `complete: false` means the store may still change it. */

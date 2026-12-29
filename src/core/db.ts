@@ -1,0 +1,106 @@
+// Everything Appano knows lives in one SQLite file. This file is the only place that knows the tables. It talks to a
+// tiny async interface, so the same code runs on Node (src/desk) and later in the desktop shell.
+import type { Capability, Metric, Product, Release, Review, Row, Trouble } from './types.ts';
+
+export type Value = string | number | null;
+export interface Db { run(sql: string, ...v: Value[]): Promise<void>; all<T>(sql: string, ...v: Value[]): Promise<T[]> }
+
+/** One entry per version of the file. Never edit an old entry, add a new one. */
+const STEPS = [`
+CREATE TABLE apps(id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+CREATE TABLE sources(id INTEGER PRIMARY KEY, connector TEXT NOT NULL, fields TEXT NOT NULL, added_at TEXT NOT NULL);
+CREATE TABLE products(store TEXT, id TEXT, source_id INTEGER NOT NULL, app_id INTEGER NOT NULL, name TEXT NOT NULL, platform TEXT NOT NULL, bundle TEXT, PRIMARY KEY(store, id));
+CREATE TABLE releases(store TEXT, product_id TEXT, platform TEXT, version TEXT, state TEXT NOT NULL, raw TEXT NOT NULL, created_at TEXT, rollout REAL, seen_at TEXT NOT NULL, PRIMARY KEY(store, product_id, platform, version));
+CREATE TABLE release_steps(store TEXT, product_id TEXT, platform TEXT, version TEXT, state TEXT NOT NULL, at TEXT NOT NULL);
+CREATE TABLE reviews(store TEXT, product_id TEXT, id TEXT, rating INTEGER NOT NULL, title TEXT, body TEXT NOT NULL, author TEXT, place TEXT, version TEXT, at TEXT NOT NULL, reply TEXT, reply_at TEXT, seen_at TEXT NOT NULL, PRIMARY KEY(store, product_id, id));
+CREATE TABLE metrics(store TEXT, product_id TEXT, day TEXT, name TEXT, dims TEXT, value REAL NOT NULL, complete INTEGER NOT NULL, PRIMARY KEY(store, product_id, day, name, dims));
+CREATE TABLE syncs(store TEXT, product_id TEXT, capability TEXT, tried_at TEXT NOT NULL, ok_at TEXT, trouble TEXT, message TEXT, next_at TEXT NOT NULL, fails INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(store, product_id, capability));
+`];
+
+export async function migrate(db: Db): Promise<void> {
+  const [{ user_version: v }] = await db.all<{ user_version: number }>('PRAGMA user_version');
+  for (let i = v; i < STEPS.length; i++) {
+    for (const s of STEPS[i].split(';')) if (s.trim()) await db.run(s);
+    await db.run(`PRAGMA user_version = ${i + 1}`);
+  }
+}
+
+export interface AppRow { id: number; name: string }
+export interface SourceRow { id: number; connector: string; fields: Record<string, string>; addedAt: string }
+export interface ProductRow extends Product { sourceId: number; appId: number }
+export interface ReleaseRow extends Release { seenAt: string }
+export interface StepRow { store: string; productId: string; platform: string; version: string; state: Release['state']; at: string }
+export interface SyncRow { store: string; productId: string; capability: Capability; triedAt: string; okAt: string | null; trouble: Trouble | null; message: string | null; nextAt: string; fails: number }
+
+export const listSources = async (db: Db): Promise<SourceRow[]> =>
+  (await db.all<any>('SELECT * FROM sources ORDER BY id')).map((s) => ({ id: s.id, connector: s.connector, fields: JSON.parse(s.fields), addedAt: s.added_at }));
+export const listProducts = (db: Db): Promise<ProductRow[]> =>
+  db.all('SELECT store, id, source_id sourceId, app_id appId, name, platform, bundle FROM products ORDER BY app_id, platform DESC');
+export const listSyncs = (db: Db): Promise<SyncRow[]> =>
+  db.all('SELECT store, product_id productId, capability, tried_at triedAt, ok_at okAt, trouble, message, next_at nextAt, fails FROM syncs');
+
+/** `fields` must not contain a secret: the caller keeps those in the keychain. */
+export async function addSource(db: Db, connector: string, fields: Record<string, string>, now: Date): Promise<number> {
+  await db.run('INSERT INTO sources(connector, fields, added_at) VALUES(?, ?, ?)', connector, JSON.stringify(fields), now.toISOString());
+  return (await db.all<{ id: number }>('SELECT max(id) id FROM sources'))[0].id;
+}
+
+export async function removeSource(db: Db, id: number): Promise<void> {
+  for (const p of (await listProducts(db)).filter((x) => x.sourceId === id)) {
+    for (const t of ['releases', 'release_steps', 'reviews', 'metrics', 'syncs']) await db.run(`DELETE FROM ${t} WHERE store = ? AND product_id = ?`, p.store, p.id);
+    await db.run('DELETE FROM products WHERE store = ? AND id = ?', p.store, p.id);
+  }
+  await db.run('DELETE FROM sources WHERE id = ?', id);
+  await db.run('DELETE FROM apps WHERE id NOT IN (SELECT app_id FROM products)');
+}
+
+/** The same app in two stores is one app on the board: same bundle or package name, otherwise a new one. The user can move it. */
+export async function saveProduct(db: Db, sourceId: number, p: Product): Promise<void> {
+  const all = await listProducts(db), old = all.find((x) => x.store === p.store && x.id === p.id);
+  if (old) { await db.run('UPDATE products SET name = ?, platform = ?, bundle = ?, source_id = ? WHERE store = ? AND id = ?', p.name, p.platform, p.bundle ?? null, sourceId, p.store, p.id); return; }
+  const twin = p.bundle ? all.find((x) => x.bundle === p.bundle) : undefined;
+  let app = twin?.appId;
+  if (app === undefined) {
+    await db.run('INSERT INTO apps(name) VALUES(?)', p.name);
+    app = (await db.all<{ id: number }>('SELECT max(id) id FROM apps'))[0].id;
+  } else if (twin!.name === twin!.id && p.name !== p.id) await db.run('UPDATE apps SET name = ? WHERE id = ?', p.name, app); // a store that only knows the package name came first
+  await db.run('INSERT INTO products(store, id, source_id, app_id, name, platform, bundle) VALUES(?, ?, ?, ?, ?, ?, ?)', p.store, p.id, sourceId, app, p.name, p.platform, p.bundle ?? null);
+}
+
+export async function moveProduct(db: Db, store: string, id: string, appId: number | null): Promise<void> {
+  if (appId === null) {
+    await db.run('INSERT INTO apps(name) SELECT name FROM products WHERE store = ? AND id = ?', store, id);
+    appId = (await db.all<{ id: number }>('SELECT max(id) id FROM apps'))[0].id;
+  }
+  await db.run('UPDATE products SET app_id = ? WHERE store = ? AND id = ?', appId, store, id);
+  await db.run('DELETE FROM apps WHERE id NOT IN (SELECT app_id FROM products)');
+}
+
+/** Saves what a connector brought. Versions a store no longer lists stay: they are history. */
+export async function saveRows(db: Db, rows: Row[], now: Date): Promise<void> {
+  const at = now.toISOString();
+  await db.run('BEGIN');
+  try {
+    for (const r of rows) {
+      if (r.type === 'release') await saveRelease(db, r, at);
+      else if (r.type === 'review') await saveReview(db, r, at);
+      else await saveMetric(db, r);
+    }
+    await db.run('COMMIT');
+  } catch (e) { await db.run('ROLLBACK'); throw e; }
+}
+
+async function saveRelease(db: Db, r: Release, at: string): Promise<void> {
+  const key = [r.store, r.productId, r.platform, r.version], [old] = await db.all<{ state: string }>('SELECT state FROM releases WHERE store = ? AND product_id = ? AND platform = ? AND version = ?', ...key);
+  await db.run(`INSERT INTO releases(store, product_id, platform, version, state, raw, created_at, rollout, seen_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT DO UPDATE SET state = excluded.state, raw = excluded.raw, created_at = coalesce(excluded.created_at, created_at), rollout = excluded.rollout`, ...key, r.state, r.raw, r.createdAt ?? null, r.rollout ?? null, at);
+  // Only a change we saw ourselves has a time. The state on the first visit may be months old.
+  if (old && old.state !== r.state) await db.run('INSERT INTO release_steps VALUES(?, ?, ?, ?, ?, ?)', ...key, r.state, at);
+}
+
+const saveReview = (db: Db, r: Review, at: string) => db.run(`INSERT INTO reviews(store, product_id, id, rating, title, body, author, place, version, at, reply, reply_at, seen_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  ON CONFLICT DO UPDATE SET rating = excluded.rating, title = excluded.title, body = excluded.body, author = coalesce(excluded.author, author), place = coalesce(excluded.place, place), version = coalesce(excluded.version, version), at = excluded.at, reply = excluded.reply, reply_at = excluded.reply_at`,
+  r.store, r.productId, r.id, r.rating, r.title ?? null, r.body, r.author ?? null, r.place ?? null, r.version ?? null, r.at, r.reply?.body ?? null, r.reply?.at ?? null, at);
+
+const saveMetric = (db: Db, m: Metric) => db.run('INSERT INTO metrics VALUES(?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET value = excluded.value, complete = excluded.complete',
+  m.store, m.productId, m.day, m.name, JSON.stringify(Object.fromEntries(Object.entries(m.dims ?? {}).sort())), m.value, m.complete ? 1 : 0);

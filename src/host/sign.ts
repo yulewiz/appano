@@ -15,7 +15,7 @@ async function jwt(head: object, claims: object, key: string, alg: 'ES256' | 'RS
 /** One signer per connection: it keeps the short lived token in memory and renews it before it ends. */
 export function signer(doFetch: typeof fetch = fetch, now: () => number = Date.now): Signer {
   let kept: { token: string; until: number } | null = null;
-  return async (c: Connector, v) => {
+  return async (c: Connector, v): Promise<Record<string, string>> => {
     const a = c.auth;
     if (a.type === 'none') return {};
     if (a.type === 'bearer') return { Authorization: `Bearer ${v[a.token]}` };

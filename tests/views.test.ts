@@ -1,0 +1,63 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { CONNECTORS } from '../src/connectors/index.ts';
+import { parseInstalls } from '../src/connectors/googlePlay.ts';
+import type { Release } from '../src/core/types.ts';
+import { byVersion, countries, days, downloads, lines, onTheWay, tasks, type Board } from '../src/core/views.ts';
+import { memory, openDb } from '../src/desk/node.ts';
+import { connect, fill, serve } from '../src/desk/server.ts';
+import { addSource, listSources } from '../src/core/db.ts';
+import { CONNECTOR_TR, LANGS, speaker } from '../src/window/text.ts';
+
+const NOW = '2026-12-25T09:00:00Z', prod = (store: string, id: string, appId: number) => ({ store, id, appId, sourceId: 1, name: id, platform: 'x' });
+const m = (store: string, productId: string, day: string, value: number, country = 'TR', name = 'installs.first') => ({ type: 'metric' as const, store, productId, day, name, value, dims: { country }, complete: true });
+const r = (store: string, productId: string, version: string, state: Release['state']) => ({ type: 'release' as const, store, productId, platform: 'x', version, state, raw: '', seenAt: NOW });
+const board = (x: Partial<Board>): Board => ({ now: NOW, apps: [{ id: 1, name: 'A' }, { id: 2, name: 'B' }], sources: [], products: [prod('s', 'a', 1), prod('s', 'b', 2)], releases: [], steps: [], reviews: [], metrics: [], syncs: [], ...x });
+
+test('a day the store has not given is empty, a day without downloads is zero', () => {
+  const b = board({ metrics: [m('s', 'a', '2026-12-20', 4), m('s', 'a', '2026-12-22', 2)] });
+  assert.deepEqual(downloads(b, 1, days('2026-12-24', 6))[0].values, [null, 4, 0, 2, null, null]);
+});
+test('with two apps the total ends where the slower one ends', () => {
+  const b = board({ metrics: [m('s', 'a', '2026-12-20', 4), m('s', 'a', '2026-12-21', 4), m('s', 'b', '2026-12-20', 1)] });
+  assert.deepEqual(downloads(b, null, days('2026-12-21', 2))[0].values, [5, null]);
+});
+test('repeat downloads are not counted, countries add up', () => {
+  const b = board({ metrics: [m('s', 'a', '2026-12-20', 4), m('s', 'a', '2026-12-20', 3, 'US'), m('s', 'a', '2026-12-20', 9, 'TR', 'installs.repeat')] });
+  assert.deepEqual(countries(b, 1, ['2026-12-20']), [{ country: 'TR', value: 4 }, { country: 'US', value: 3 }]);
+  assert.deepEqual(downloads(b, 1, ['2026-12-20'], 'US')[0].values, [3]);
+});
+test('an old draft is not on its way, 2.10 is newer than 2.9', () => {
+  assert.ok(byVersion('2.10.0', '2.9.1') > 0);
+  const b = board({ releases: [r('s', 'a', '2.9', 'preparing'), r('s', 'a', '2.10', 'live'), r('s', 'a', '2.11', 'approved')] });
+  assert.deepEqual(onTheWay(lines(b, 1)).map((l) => l.release.version), ['2.11']);
+  assert.deepEqual(tasks(b, null).map((t) => t.kind), ['approved']);
+});
+test('Play report: quoted cells, days before the asked one are left out, changed columns are said', () => {
+  const csv = 'Date,Package Name,Country,Daily Device Installs,Daily User Installs\r\n2026-12-01,com.x,TR,9,8\r\n2026-12-02,com.x,"US",3,2\r\n';
+  assert.deepEqual(parseInstalls(csv, 'com.x', '2026-12-02').map((x) => [x.day, x.dims?.country, x.value, x.name]), [['2026-12-02', 'US', 2, 'installs.users']]);
+  assert.throws(() => parseInstalls('Date,Country\n', 'com.x', '2026-12-02'), /columns changed/);
+});
+test('every word of every connector has a Turkish line, placeholders match', () => {
+  for (const c of CONNECTORS) for (const s of [...c.steps, ...c.fields.flatMap((f) => [f.label, f.help ?? f.label])]) assert.ok(CONNECTOR_TR[s], s);
+  const marks = (s: string) => [...new Set(s.match(/\{\w+\}/g) ?? [])].sort().join();
+  for (const k of Object.keys(LANGS.en) as (keyof typeof LANGS.en)[]) assert.equal(marks(LANGS.tr[k]), marks(LANGS.en[k]), k);
+  assert.equal(speaker('en').t('apps', { n: 1 }), '1 app'); assert.equal(speaker('en').t('apps', { n: 2 }), '2 apps'); assert.equal(speaker('tr').place('DE'), 'Almanya');
+});
+test('the local server answers only our own page', async () => {
+  const s = serve(await openDb(':memory:'), memory(), 'T'); await new Promise<void>((ok) => s.listen(0, '127.0.0.1', ok));
+  const u = `http://127.0.0.1:${(s.address() as { port: number }).port}`, code = async (p: string, o: RequestInit = {}) => (await fetch(u + p, o)).status;
+  assert.equal(await code('/api/board'), 403); assert.equal(await code('/api/board', { headers: { 'x-appano': 'T' } }), 200);
+  assert.equal(await code('/api/sync', { headers: { 'x-appano': 'T' } }), 405); assert.equal(await code('/desk/server.js'), 404); assert.equal(await code('/window/..%2fdesk/node.js'), 404);
+  assert.match((await fetch(u)).headers.get('content-security-policy') ?? '', /default-src 'none'/);
+  s.close();
+});
+test('a key that does not work is never saved, a secret never enters the database', async () => {
+  const db = await openDb(':memory:'), v = memory();
+  await assert.rejects(connect(db, v, 'app-store-connect', { privateKey: 'x', keyId: 'k', issuerId: 'i' }), /not a private key/);
+  await assert.rejects(connect(db, v, 'google-play', { serviceAccount: '{}' }), /Package name is empty/);
+  assert.equal((await listSources(db)).length, 0);
+  const id = await addSource(db, 'app-store-connect', { keyId: 'k' }, new Date(NOW));
+  await fill(db, v, id, { vendorNumber: ' 123 ', privateKey: 'SECRET', keyId: 'other' });
+  assert.deepEqual((await listSources(db))[0].fields, { keyId: 'k', vendorNumber: '123' });
+});

@@ -1,0 +1,74 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { addSource, listProducts, listSyncs, moveProduct, removeSource, saveProduct, saveRows } from '../src/core/db.ts';
+import { since, sync, wait } from '../src/core/sync.ts';
+import { ConnectorError, type Capability, type Connector, type Row } from '../src/core/types.ts';
+import { openDb } from '../src/desk/node.ts';
+
+const T0 = new Date('2026-12-25T09:00:00Z');
+const one = (id: string, read: (c: Capability, since: string) => Row[], capabilities: Capability[] = ['releases', 'reviews', 'installs']): Connector => ({
+  id, name: id, hosts: [], auth: { type: 'none' }, fields: [], steps: [], capabilities, everyMinutes: 60, historyDays: 365,
+  products: async () => [{ store: id, id: '1', name: 'Notes', platform: 'ios', bundle: 'com.example.notes' }], read: async (_x, c, _p, s) => read(c, s),
+});
+const rel = (state: any): Row => ({ type: 'release', store: 's', productId: '1', version: '2.0', platform: 'ios', state, raw: state });
+
+test('a state change seen by Appano gets a time, the first visit does not', async () => {
+  const db = await openDb(':memory:'), id = await addSource(db, 's', {}, T0);
+  let state = 'in_review', now = T0;
+  const run = () => sync(db, [{ id, connector: one('s', (c) => (c === 'releases' ? [rel(state)] : [])), ctx: {} as any }], () => now);
+  await run();
+  assert.equal((await db.all('SELECT * FROM release_steps')).length, 0);
+  state = 'live'; await run();
+  assert.equal((await db.all('SELECT * FROM releases WHERE state = \'live\'')).length, 0, 'not asked again before its time');
+  now = new Date(T0.getTime() + 61 * 60_000); await run(); await run();
+  assert.deepEqual((await db.all<any>('SELECT state, at FROM release_steps')).map((x) => [x.state, x.at]), [['live', now.toISOString()]]);
+});
+
+test('one broken permission does not stop the others and keeps the last good time', async () => {
+  const db = await openDb(':memory:'), id = await addSource(db, 's', {}, T0);
+  let broken = false, now = T0;
+  const c = one('s', (cap) => { if (broken && cap === 'reviews') throw new ConnectorError('permission', 'Reviews: no access'); return []; });
+  await sync(db, [{ id, connector: c, ctx: {} as any }], () => now);
+  broken = true; now = new Date(T0.getTime() + 2 * 3600_000);
+  const r = await sync(db, [{ id, connector: c, ctx: {} as any }], () => now), s = Object.fromEntries((await listSyncs(db)).map((x) => [x.capability, x]));
+  assert.deepEqual(r.trouble.map((x) => x.capability), ['reviews']);
+  assert.equal(s.reviews.okAt, T0.toISOString()); assert.equal(s.installs.okAt, now.toISOString());
+  assert.equal(s.reviews.nextAt, new Date(now.getTime() + 864e5).toISOString(), 'the user has to fix it, once a day is enough');
+});
+
+test('waiting grows after network trouble, and the store decides when it says so', () => {
+  assert.deepEqual([1, 2, 3, 20].map((n) => wait('network', n) / 60_000), [5, 10, 20, 360]);
+  assert.equal(wait('quota', 1, 90), 90_000);
+});
+
+test('downloads are asked from three days back, first time 90 days', async () => {
+  const db = await openDb(':memory:'), id = await addSource(db, 's', {}, T0), c = one('s', () => []);
+  await saveProduct(db, id, { store: 's', id: '1', name: 'Notes', platform: 'ios' });
+  assert.equal(await since(db, 's', '1', 'installs', c, T0), '2026-09-26');
+  await saveRows(db, [{ type: 'metric', store: 's', productId: '1', day: '2026-12-20', name: 'installs.first', value: 3, dims: { country: 'TR' }, complete: true }], T0);
+  assert.equal(await since(db, 's', '1', 'installs', c, T0), '2026-12-17');
+});
+
+test('the same bundle in two stores is one app, the user can take it apart, removing a source removes its rows', async () => {
+  const db = await openDb(':memory:'), a = await addSource(db, 'play', {}, T0), b = await addSource(db, 'ios', {}, T0);
+  await saveProduct(db, a, { store: 'play', id: 'com.example.notes', name: 'com.example.notes', platform: 'android', bundle: 'com.example.notes' });
+  await saveProduct(db, b, { store: 'ios', id: '7', name: 'Notes', platform: 'ios', bundle: 'com.example.notes' });
+  assert.deepEqual((await db.all<any>('SELECT name FROM apps')).map((x) => x.name), ['Notes']);
+  await moveProduct(db, 'ios', '7', null);
+  assert.equal(new Set((await listProducts(db)).map((p) => p.appId)).size, 2);
+  await saveRows(db, [{ type: 'review', store: 'ios', productId: '7', id: 'r', rating: 5, body: 'x', at: T0.toISOString() }], T0);
+  await removeSource(db, b);
+  assert.equal((await db.all('SELECT * FROM reviews')).length, 0); assert.equal((await db.all('SELECT * FROM apps')).length, 1);
+});
+
+test('a half written batch is rolled back', async () => {
+  const db = await openDb(':memory:');
+  await assert.rejects(saveRows(db, [rel('live'), { type: 'review', store: 's', productId: '1', id: 'x', rating: null as any, body: '', at: '' }], T0));
+  assert.equal((await db.all('SELECT * FROM releases')).length, 0);
+});
+
+test('a review that changes is updated, what the store leaves out is kept', async () => {
+  const db = await openDb(':memory:'), rv = (x: object): Row => ({ type: 'review', store: 's', productId: '1', id: 'r', rating: 5, body: 'x', at: T0.toISOString(), ...x });
+  await saveRows(db, [rv({ place: 'TUR', author: 'a' })], T0); await saveRows(db, [rv({ place: 'TR', rating: 4, reply: { body: 'Thanks' } })], T0);
+  assert.deepEqual((await db.all<any>('SELECT place, author, rating, reply FROM reviews')).map((x) => ({ ...x })), [{ place: 'TR', author: 'a', rating: 4, reply: 'Thanks' }]);
+});

@@ -24,7 +24,8 @@ export function context(o: HostOptions): Context {
       catch { throw new ConnectorError('network', `${o.connector.name}: no connection`); }
       // Sales reports come as a gzip file, not as a content encoding.
       if (body[0] === 0x1f && body[1] === 0x8b) body = new Uint8Array(await new Response(new Blob([body as BlobPart]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
-      const text = new TextDecoder().decode(body);
+      // Google Play writes its report files in UTF-16.
+      const text = new TextDecoder(body[0] === 0xff && body[1] === 0xfe ? 'utf-16le' : 'utf-8').decode(body);
       return { status: r.status, text: () => text, json() { try { return JSON.parse(text); } catch { throw new ConnectorError('schema', `${o.connector.name}: the answer is not JSON`); } } };
     },
   };
