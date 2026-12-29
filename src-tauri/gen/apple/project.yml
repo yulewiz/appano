@@ -69,7 +69,7 @@ targets:
             LSHandlerRank: Owner
             LSItemContentTypes: [app.appano.handover]
         CFBundleShortVersionString: 1.0.0
-        CFBundleVersion: "8"
+        CFBundleVersion: "9"
     entitlements:
       path: appano_iOS/appano_iOS.entitlements
     scheme:

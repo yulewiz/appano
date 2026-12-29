@@ -8,18 +8,18 @@ Every app you ship, on one board: which version is in review, how many people do
 <img src="docs/site/card.webp" width="32%" alt="The release card: seven days before and after version 3.0">
 </p>
 
-The apps in the pictures are made up. [Site](https://ayberkbgln.github.io/appano/) · [Help](https://ayberkbgln.github.io/appano/#help) · [Türkçe](https://ayberkbgln.github.io/appano/tr.html)
+The apps in the pictures are made up. [Site](https://yulewiz.github.io/appano/) · [Help](https://yulewiz.github.io/appano/#help) · [Türkçe](https://yulewiz.github.io/appano/tr.html)
 
 ## Download
 
 | | |
 |---|---|
-| **Mac** (macOS 14 or newer, Apple and Intel) | [Appano-mac.dmg](https://github.com/ayberkbgln/appano/releases/latest/download/Appano-mac.dmg) |
-| **Windows** (10 and 11) | [Appano-windows-setup.exe](https://github.com/ayberkbgln/appano/releases/latest/download/Appano-windows-setup.exe) |
+| **Mac** (macOS 14 or newer, Apple and Intel) | [Appano-mac.dmg](https://github.com/yulewiz/appano/releases/latest/download/Appano-mac.dmg) |
+| **Windows** (10 and 11) | [Appano-windows-setup.exe](https://github.com/yulewiz/appano/releases/latest/download/Appano-windows-setup.exe) |
 | **iPhone** | on its way to the App Store |
 | **Android** | in testing |
 
-The Windows file is not signed, so Windows warns the first time: More info, then Run anyway. It is built in the open by [GitHub](https://github.com/ayberkbgln/appano/actions), the release lists its checksum.
+The Windows file is not signed, so Windows warns the first time: More info, then Run anyway. It is built in the open by [GitHub](https://github.com/yulewiz/appano/actions), the release lists its checksum.
 
 It is open source, it has no account and no server of its own: your keys stay in the keychain of your device and your numbers stay in a file on it. It can only read, it never changes anything in a store. More in [Privacy](docs/privacy.md).
 
@@ -85,7 +85,7 @@ While the iPhone app is closed, the same TypeScript runs without a page in Apple
 
 ## Who made it
 
-[Ayberk Bağlan](https://github.com/ayberkbgln), together with [Claude](https://github.com/claude) (Anthropic) and [GPT](https://github.com/codex) (OpenAI). Appano is not connected to Apple or Google. App Store is a trademark of Apple, Google Play is a trademark of Google.
+[Ayberk Bağlan](https://github.com/yulewiz), together with [Claude](https://github.com/claude) (Anthropic) and [GPT](https://github.com/codex) (OpenAI). Appano is not connected to Apple or Google. App Store is a trademark of Apple, Google Play is a trademark of Google.
 
 ## License
 

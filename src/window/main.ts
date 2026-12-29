@@ -56,7 +56,7 @@ let toasted = 0;
 const toast = (s: string) => { const x = el('toast'); clearTimeout(toasted); x.hidePopover(); x.textContent = s; x.showPopover(); toasted = setTimeout(() => x.hidePopover(), 3500) as unknown as number; };
 /** The app's own icon, or its first letter until a store gives one. */
 const face = (id: number): string => { const i = iconOf(data, id); return i ? `<img src="${esc(i)}" alt="">` : esc([...appName(id)][0]?.toLocaleUpperCase(lang)); };
-const PRIVACY = 'https://ayberkbgln.github.io/appano/privacy.html';
+const PRIVACY = 'https://yulewiz.github.io/appano/privacy.html';
 const tile = (id: number) => `<div class="tile" aria-hidden="true">${face(id)}</div>`;
 const appName = (id: number) => data.apps.find((a) => a.id === id)?.name ?? '';
 const keyOf = (l: VersionLine): string => [l.release.store, l.release.productId, l.release.platform, l.release.version].join('|');

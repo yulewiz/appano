@@ -3,7 +3,7 @@ import { copyFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const ROOT = fileURLToPath(new URL('../', import.meta.url)), DOCS = join(ROOT, 'docs'), CODE = 'https://github.com/ayberkbgln/appano', FILE = `${CODE}/releases/latest/download`;
+const ROOT = fileURLToPath(new URL('../', import.meta.url)), DOCS = join(ROOT, 'docs'), CODE = 'https://github.com/yulewiz/appano', FILE = `${CODE}/releases/latest/download`;
 const get = (mac: string, win: string): string => `<div class="get"><a href="${FILE}/Appano-mac.dmg">Mac<small>${mac}</small></a><a href="${FILE}/Appano-windows-setup.exe">Windows<small>${win}</small></a></div>`;
 const CSS = `@font-face{font-family:O;src:url(site/latin-ext.woff2);font-weight:100 900;font-display:swap;unicode-range:U+0100-02FF,U+1E00-1EFF}@font-face{font-family:O;src:url(site/latin.woff2);font-weight:100 900;font-display:swap;unicode-range:U+0000-00FF,U+0131,U+2000-206F}
 :root{--sign:#ffc917;--ink:#151513;--bg:#fff;--fg:#151513;--mute:#5c5a54;--line:#dddbd3;--post:#c9c6bc;--link:#151513}@media(prefers-color-scheme:dark){:root{--bg:#151513;--fg:#f3f2ec;--mute:#b3b0a7;--line:#35332e;--post:#4b4a45;--link:#ffc917}}
