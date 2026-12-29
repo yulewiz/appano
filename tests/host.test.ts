@@ -49,12 +49,12 @@ test('Google: the token is asked only from Google, whatever the file says; error
 test('a public host is asked without the key, a picture becomes something a page can show', async () => {
   const sent: [string, unknown][] = [], png = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
   const f = (async (u: URL, o: RequestInit) => { sent.push([u.hostname, (o.headers as any).Authorization]); return u.hostname === 'itunes.apple.com' ? Response.json({ results: [{ artworkUrl512: 'https://is1-ssl.mzstatic.com/a/icon.png/512x512bb.jpg' }] }) : new Response(png, { headers: { 'content-type': 'image/png' } }); }) as unknown as typeof fetch;
-  const ctx = context({ connector: appStore, values: {}, sign: async () => ({ Authorization: 'Bearer secret' }), fetch: f }), url = await appStore.icon!(ctx, { store: 'app-store', id: '1', name: 'n', platform: 'ios' });
+  const ctx = context({ connector: appStore, values: {}, sign: async () => ({ Authorization: 'Bearer secret' }), fetch: f }), { icon: url } = await appStore.page!(ctx, { store: 'app-store', id: '1', name: 'n', platform: 'ios' });
   assert.equal(url, 'https://is1-ssl.mzstatic.com/a/icon.png/256x256bb.png'); assert.equal((await ctx.get(url!)).text(), 'data:image/png;base64,iVBORw==');
   await ctx.get('https://api.appstoreconnect.apple.com/v1/apps');
   assert.deepEqual(sent, [['itunes.apple.com', undefined], ['is1-ssl.mzstatic.com', undefined], ['api.appstoreconnect.apple.com', 'Bearer secret']]);
 });
-test('the Play icon comes from the store page', async () => {
-  const { ctx } = fake(googlePlay, { packageName: 'a.b' }, { '/store/apps/details': '<meta property="og:image" content="https://play-lh.googleusercontent.com/Ab-1_c=s0-br30">' });
-  assert.equal(await googlePlay.icon!(ctx, { store: 'google-play', id: 'a.b', name: 'n', platform: 'android' }), 'https://play-lh.googleusercontent.com/Ab-1_c=s256');
+test('icon and release day come from the Play store page', async () => {
+  const { ctx } = fake(googlePlay, { packageName: 'a.b' }, { '/store/apps/details': '<meta property="og:image" content="https://play-lh.googleusercontent.com/Ab-1_c=s0-br30"><div class="a">Updated on</div><div class="b">Dec 27, 2026</div>' });
+  assert.deepEqual(await googlePlay.page!(ctx, { store: 'google-play', id: 'a.b', name: 'n', platform: 'android' }), { icon: 'https://play-lh.googleusercontent.com/Ab-1_c=s256', releasedAt: '2026-12-27' });
 });

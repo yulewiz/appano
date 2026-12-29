@@ -31,6 +31,8 @@ export class ConnectorError extends Error {
   constructor(trouble: Trouble, message: string, retryAfter?: number) { super(message); this.name = 'ConnectorError'; this.trouble = trouble; this.retryAfter = retryAfter; }
 }
 
+/** `version` is left out when the page does not say it. `releasedAt` is a day or a full time. */
+export interface Page { icon?: string; version?: string; releasedAt?: string }
 /** The text of a picture is a data: address, ready to be shown. */
 export interface Reply { status: number; json(): any; text(): string }
 export interface Context {
@@ -54,6 +56,8 @@ export interface Connector {
   everyMinutes: number; historyDays: number | null;
   products(ctx: Context): Promise<Product[]>;
   read(ctx: Context, capability: Capability, product: Product, since: string): Promise<Row[]>;
-  /** Address of the app's icon in the store, about 256 pixels. */
-  icon?(ctx: Context, product: Product): Promise<string | undefined>;
+  /** What the public store page says: address of the icon (about 256 pixels) and when the version people get now came out. */
+  page?(ctx: Context, product: Product): Promise<Page>;
+  /** Raised when `read` learns to bring more. The next read then goes back to the first day once. */
+  revision?: number;
 }

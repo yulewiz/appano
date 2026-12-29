@@ -19,6 +19,10 @@ CREATE TABLE metrics(store TEXT, product_id TEXT, day TEXT, name TEXT, dims TEXT
 CREATE TABLE syncs(store TEXT, product_id TEXT, capability TEXT, tried_at TEXT NOT NULL, ok_at TEXT, trouble TEXT, message TEXT, next_at TEXT NOT NULL, fails INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(store, product_id, capability));
 `, `
 CREATE TABLE icons(store TEXT, product_id TEXT, url TEXT, data TEXT, tried_at TEXT NOT NULL, PRIMARY KEY(store, product_id));
+`, `
+ALTER TABLE syncs ADD COLUMN revision INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE releases ADD COLUMN released_at TEXT;
+ALTER TABLE releases ADD COLUMN released_by TEXT;
 `];
 
 export async function migrate(db: Db): Promise<void> {
@@ -29,16 +33,17 @@ export async function migrate(db: Db): Promise<void> {
 export interface AppRow { id: number; name: string }
 export interface SourceRow { id: number; connector: string; fields: Record<string, string>; addedAt: string }
 export interface ProductRow extends Product { sourceId: number; appId: number }
-export interface ReleaseRow extends Release { seenAt: string }
+/** `releasedBy`: the store's own page said it, or the user typed it. */
+export interface ReleaseRow extends Release { seenAt: string; releasedAt?: string | null; releasedBy?: 'store' | 'user' | null }
 export interface StepRow { store: string; productId: string; platform: string; version: string; state: Release['state']; at: string }
-export interface SyncRow { store: string; productId: string; capability: Capability; triedAt: string; okAt: string | null; trouble: Trouble | null; message: string | null; nextAt: string; fails: number }
+export interface SyncRow { store: string; productId: string; capability: Capability; triedAt: string; okAt: string | null; trouble: Trouble | null; message: string | null; nextAt: string; fails: number; revision: number }
 
 export const listSources = async (db: Db): Promise<SourceRow[]> =>
   (await db.all<any>('SELECT * FROM sources ORDER BY id')).map((s) => ({ id: s.id, connector: s.connector, fields: JSON.parse(s.fields), addedAt: s.added_at }));
 export const listProducts = (db: Db): Promise<ProductRow[]> =>
   db.all('SELECT store, id, source_id sourceId, app_id appId, name, platform, bundle FROM products ORDER BY app_id, platform DESC');
 export const listSyncs = (db: Db): Promise<SyncRow[]> =>
-  db.all('SELECT store, product_id productId, capability, tried_at triedAt, ok_at okAt, trouble, message, next_at nextAt, fails FROM syncs');
+  db.all('SELECT store, product_id productId, capability, tried_at triedAt, ok_at okAt, trouble, message, next_at nextAt, fails, revision FROM syncs');
 
 /** `fields` must not contain a secret: the caller keeps those in the keychain. */
 export async function addSource(db: Db, connector: string, fields: Record<string, string>, now: Date): Promise<number> {
@@ -63,6 +68,12 @@ export async function saveProduct(db: Db, sourceId: number, p: Product): Promise
     app = (await db.all<{ id: number }>('SELECT max(id) id FROM apps'))[0].id;
   } else if (twin!.name === twin!.id && p.name !== p.id) await db.run('UPDATE apps SET name = ? WHERE id = ?', p.name, app); // a store that only knows the package name came first
   await db.run('INSERT INTO products(store, id, source_id, app_id, name, platform, bundle) VALUES(?, ?, ?, ?, ?, ?, ?)', p.store, p.id, sourceId, app, p.name, p.platform, p.bundle ?? null);
+}
+
+/** The day a version came out, in the words of the store page or of the user. What the user typed is never overwritten. */
+export async function saveReleased(db: Db, by: 'store' | 'user', store: string, productId: string, version: string | null, at: string | null): Promise<void> {
+  const which = version === null ? "state IN ('live', 'rolling_out', 'halted')" : 'version = ?', own = by === 'store' ? " AND released_by IS NOT 'user'" : '';
+  await db.run(`UPDATE releases SET released_at = ?, released_by = ? WHERE store = ? AND product_id = ? AND ${which}${own}`, at, at && by, store, productId, ...(version === null ? [] : [version]));
 }
 
 export async function moveProduct(db: Db, store: string, id: string, appId: number | null): Promise<void> {

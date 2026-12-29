@@ -3,7 +3,9 @@
 import { news } from '../core/news.ts';
 import { ConnectorError, type Field } from '../core/types.ts';
 import type { Ask } from '../desk/api.ts';
-import { byVersion, countries, iconOf, dayOf, days, downloads, freshness, IN_STORE, inStore, lines, onTheWay, releaseDays, reviews, shift, sum, tasks, type Board, type Series, type VersionLine } from '../core/views.ts';
+import { byVersion, countries, iconOf, dayOf, days, downloads, freshness, IN_STORE, inStore, lines, onTheWay, reviews, shift, sum, tasks, type Board, type Series, type VersionLine } from '../core/views.ts';
+import { card, outNow, released, releaseDays } from '../core/card.ts';
+import { notes, page as cardPage, picture, type CardLook } from './card.ts';
 import { draw, type ChartInput } from './chart.ts';
 import { LANGS, MENU, speaker, type Key, type Lang } from './text.ts';
 
@@ -38,11 +40,15 @@ let ask: Ask = async (path, body) => {
 /** What went wrong, in the user's language. */
 const why = (e: unknown): string => { if (!(e instanceof ConnectorError)) return t('error'); const x = conn(e.message); if (lang === 'en' || x !== e.message) return x; const w = trouble(e.trouble); return `${w[0].toLocaleUpperCase(lang)}${w.slice(1)}.`; };
 let notify: ((title: string, body: string) => void) | null = null;
-const toast = (s: string) => { const x = el('toast'); x.textContent = s; x.style.visibility = 'visible'; setTimeout(() => (x.style.visibility = 'hidden'), 3500); };
+let toasted = 0;
+/** A popover, so it also shows above an open dialog. */
+const toast = (s: string) => { const x = el('toast'); clearTimeout(toasted); x.hidePopover(); x.textContent = s; x.showPopover(); toasted = setTimeout(() => x.hidePopover(), 3500) as unknown as number; };
 /** The app's own icon, or its first letter until a store gives one. */
 const face = (id: number): string => { const i = iconOf(data, id); return i ? `<img src="${esc(i)}" alt="">` : esc([...appName(id)][0]?.toLocaleUpperCase(lang)); };
 const tile = (id: number) => `<div class="tile" aria-hidden="true">${face(id)}</div>`;
 const appName = (id: number) => data.apps.find((a) => a.id === id)?.name ?? '';
+const keyOf = (l: VersionLine): string => [l.release.store, l.release.productId, l.release.platform, l.release.version].join('|');
+const cardButton = (l: VersionLine): string => `<button class="btn soft" data-card="${esc(keyOf(l))}">${t('cardOpen')}</button>`;
 const trouble = (x: string) => t(`e${x[0].toUpperCase()}${x.slice(1)}` as Key);
 const TONE: Record<string, [string, string]> = { preparing: ['--grey', 'wait'], submitted: ['--a', 'wait'], in_review: ['--a', 'wait'], rejected: ['--bad', 'no'], approved: ['--good', 'wait'], live: ['--good', ''], rolling_out: ['--good', 'wait'], halted: ['--bad', 'no'], replaced: ['--grey', ''], unknown: ['--grey', 'wait'] };
 const state = (s: string) => `<span class="state ${TONE[s][1]}" style="--c:var(${TONE[s][0]})">${t(s as Key)}</span>`;
@@ -60,7 +66,7 @@ function whole(app: number | null, n: number): { now: Series[]; before: Series[]
 const total = (s: Series[]) => sum(s.flatMap((x) => x.values)), known = (s: Series[]) => s.length > 0 && s.every((x) => x.values.every((v) => v !== null));
 
 function chart(id: string, s: Series[], before?: (number | null)[]): string {
-  const marks = releaseDays(data, see.app).filter((m) => !see.store || see.page !== 'downloads' || m.store === see.store).map((m) => ({ day: m.day, label: `${m.label}, ${storeName(m.store)}` }));
+  const marks = releaseDays(data, see.app).filter((m) => !see.store || see.page !== 'downloads' || m.store === see.store).map((m) => ({ day: m.day, label: `${m.label}, ${storeName(m.store)}`, key: keyOf(m.line) }));
   charts.push({ id, input: { series: s, names: s.map((x) => storeName(x.store)), before, marks, say } });
   return `<div class="legend">${s.map((x, i) => `<span><i style="background:var(--${'ab'[i] ?? 'grey'})"></i>${esc(storeName(x.store))}</span>`).join('')}${before ? `<span><i class="line" style="background:var(--grey)"></i>${t('previous')}</span>` : ''}${marks.length ? `<span><i class="up"></i>${t('release')}</span>` : ''}</div>
 <div class="chart" id="${id}"><svg role="img" aria-label="${t('total')}"></svg><div class="tip"></div></div>${s.some((x) => x.values.at(-1) === null) ? `<p class="note">${t('chartNote')}</p>` : ''}`;
@@ -94,10 +100,11 @@ const PAGE: Record<Page, () => { body: string; tools?: string }> = {
     const row = (l: VersionLine) => { const s = l.release.state, at = s === 'rejected' ? 2 : STEPS.indexOf(s as any); return `<li style="align-items:start">${tile(l.app.id)}<div><b>${esc(l.app.name)} ${esc(l.release.version)}, ${storeName(l.product.store)}</b><p>${l.since ? t('sinceFor', { s: t(s as Key), t: say.span(Date.parse(data.now) - Date.parse(l.since)) }) : t(s as Key)}</p>
 <ol class="steps" style="--c:var(${TONE[s][0]})">${STEPS.map((x, i) => `<li class="${i < at ? 'past' : i === at ? 'now' : ''}">${t(i === at ? (s as Key) : x)}</li>`).join('')}</ol></div><a class="btn soft" target="_blank" rel="noreferrer" href="${HOME[l.product.store] ?? '#'}">${t('open')}</a></li>`; };
     const share = (l: VersionLine) => (l.release.rollout === undefined || l.release.rollout === null ? `<span class="note">${t('playShare')}</span>` : `<div class="share"><div><i style="width:${l.release.rollout}%"></i></div><span>${l.release.rollout >= 100 ? t('wholeNote') : t('shareNote', { n: l.release.rollout })}</span></div>`);
+    const out = (l: VersionLine): string => { const d = released(data, l.release); return d ? date(d.day) : ''; };
     const old = all.filter((l) => !way.includes(l) && !IN_STORE.includes(l.release.state)).sort((a, b) => (b.release.createdAt ?? '').localeCompare(a.release.createdAt ?? '') || byVersion(b.release.version, a.release.version));
     return { body: `<h2>${t('onWay')}</h2>${way.length ? `<ul class="rows">${way.map(row).join('')}</ul>` : `<p class="note">${t('noVersions')}</p>`}
-<h2>${t('inStore')}</h2><div class="scroll"><table><thead><tr><th>${t('app')}</th><th>${t('store')}</th><th class="n">${t('version')}</th><th>${t('share')}</th></tr></thead><tbody>${inStore(all).map((l) => `<tr><td><div class="who">${tile(l.app.id)}<b>${esc(l.app.name)}</b></div></td><td>${storeName(l.product.store)}</td><td class="n"><b>${esc(l.release.version)}</b></td><td>${share(l)}</td></tr>`).join('')}</tbody></table></div>
-${old.length ? `<h2>${t('history')}</h2><div class="scroll"><table><thead><tr><th>${t('version')}</th><th>${t('store')}</th><th>${t('created')}</th><th></th></tr></thead><tbody>${old.map((l) => `<tr><td><b>${esc(l.app.name)} ${esc(l.release.version)}</b></td><td>${storeName(l.product.store)}</td><td>${l.release.createdAt ? date(l.release.createdAt.slice(0, 10)) : ''}</td><td>${state(l.release.state)}</td></tr>`).join('')}</tbody></table></div>` : ''}` };
+<h2>${t('inStore')}</h2><div class="scroll"><table><thead><tr><th>${t('app')}</th><th>${t('store')}</th><th class="n">${t('version')}</th><th>${t('share')}</th><th></th></tr></thead><tbody>${inStore(all).map((l) => `<tr><td><div class="who">${tile(l.app.id)}<b>${esc(l.app.name)}</b></div></td><td>${storeName(l.product.store)}</td><td class="n"><b>${esc(l.release.version)}</b></td><td>${share(l)}</td><td class="n">${cardButton(l)}</td></tr>`).join('')}</tbody></table></div>
+${old.length ? `<h2>${t('history')}</h2><div class="scroll"><table><thead><tr><th>${t('version')}</th><th>${t('store')}</th><th>${t('day_')}</th><th></th><th></th></tr></thead><tbody>${old.map((l) => `<tr><td><b>${esc(l.app.name)} ${esc(l.release.version)}</b></td><td>${storeName(l.product.store)}</td><td>${out(l)}</td><td>${state(l.release.state)}</td><td class="n">${l.release.state === 'replaced' ? cardButton(l) : ''}</td></tr>`).join('')}</tbody></table></div>` : ''}` };
   },
   downloads() {
     const stores = downloads(data, see.app, [lastDay()]).map((s) => s.store);
@@ -158,6 +165,7 @@ function tell(before: Data): void {
 const field = (f: Field): string => `<label for="f-${f.key}">${esc(conn(f.label))}${f.optional ? ` <span class="note">${t('optional')}</span>` : ''}</label><input id="f-${f.key}" name="${f.key}" ${f.kind === 'file' ? 'type="file"' : 'type="text" autocomplete="off" spellcheck="false"'} ${f.optional ? '' : 'required'}>${f.help ? `<p class="note">${esc(conn(f.help))}</p>` : ''}`;
 function fill(id: number): void {
   const s = data.sources.find((x) => x.id === id)!, k = data.kinds.find((x) => x.id === s.connector)!, d = el<HTMLDialogElement>('dialog'), list = k.fields.filter((f) => f.optional && !f.secret);
+  d.className = '';
   d.innerHTML = `<h2 id="dialog-title">${esc(k.name)}</h2><form>${list.map(field).join('')}<div class="line"><button class="btn">${t('save')}</button><button class="btn soft" type="button" data-close>${t('cancel')}</button></div></form>`;
   const form = d.querySelector('form')!, value = (f: Field) => form.elements.namedItem(f.key) as HTMLInputElement;
   for (const f of list) value(f).value = s.fields[f.key] ?? '';
@@ -166,6 +174,7 @@ function fill(id: number): void {
 }
 function connect(k: Kind): void {
   const d = el<HTMLDialogElement>('dialog');
+  d.className = '';
   d.innerHTML = `<h2 id="dialog-title">${esc(k.name)}</h2><ol>${k.steps.map((s) => `<li>${esc(conn(s))}</li>`).join('')}</ol><form>${k.fields.map(field).join('')}<p class="note" style="margin-top:14px">${t('readOnly')}</p><p class="bad" role="alert"></p><div class="line"><button class="btn">${t('connect')}</button><button class="btn soft" type="button" data-close>${t('cancel')}</button></div></form>`;
   const form = d.querySelector('form')!, go = form.querySelector<HTMLButtonElement>('.btn')!, bad = form.querySelector('.bad')!;
   form.onsubmit = async (e) => {
@@ -179,16 +188,36 @@ function connect(k: Kind): void {
   };
   d.showModal();
 }
+/** Which version the open card is about, and whether its numbers are hidden. */
+let shownCard = '', hide = false;
+function showCard(key: string): void {
+  const all = outNow(lines(data, null)), line = all.find((l) => keyOf(l) === key), d = el<HTMLDialogElement>('dialog'); if (!line) return;
+  shownCard = key;
+  const c = card(data, line), look: CardLook = { app: line.app.name, store: storeName(line.release.store), icon: iconOf(data, line.app.id), hide, say };
+  const twins = all.filter((l) => l.app.id === line.app.id && l.release.version === line.release.version), day = c.released?.day ?? '';
+  d.className = 'wide';
+  d.innerHTML = `<div>${twins.length > 1 ? `<div class="chips">${twins.map((l) => `<button data-card="${esc(keyOf(l))}" aria-pressed="${l === line}">${storeName(l.release.store)}</button>`).join('')}</div>` : ''}${cardPage(c, look)}</div><div class="side">
+<div class="line between"><label><button class="switch" role="switch" aria-checked="${hide}" id="hide" aria-label="${t('hideNumbers')}"></button>${t('hideNumbers')}</label><button class="btn soft" id="copy">${t('copyPicture')}</button></div>
+${notes(c, look, storeName)}<form class="line between"><label for="f-day">${t('day_')}</label><input id="f-day" type="date" value="${day}" max="${data.now.slice(0, 10)}"></form><div class="line"><button class="btn" data-close>${t('close')}</button></div></div>`;
+  el('hide').onclick = () => { hide = !hide; showCard(key); };
+  // Safari only lets a picture into the clipboard when it is promised inside the click.
+  el('copy').onclick = () => { navigator.clipboard.write([new ClipboardItem({ 'image/png': picture(c, look) })]).then(() => toast(t('copied')), (e) => { console.error(e); toast(t('notCopied')); }); };
+  const day_ = el<HTMLInputElement>('f-day');
+  day_.onchange = async () => { if (day_.value && day_.value < '2008-07-10') return; await ask('/api/released', { store: line.release.store, productId: line.release.productId, version: line.release.version, day: day_.value }); await load(); if (d.open) showCard(key); };
+  day_.form!.onsubmit = (e) => e.preventDefault();
+  if (!d.open) d.showModal();
+}
 function drop(id: number): void {
   const s = data.sources.find((x) => x.id === id)!, name = data.kinds.find((k) => k.id === s.connector)?.name ?? '', d = el<HTMLDialogElement>('dialog');
-  d.innerHTML = `<h2 id="dialog-title">${t('disconnect')}</h2><p>${esc(t('sure', { s: name }))}</p><div class="line"><button class="btn" id="yes">${t('disconnect')}</button><button class="btn soft" data-close>${t('cancel')}</button></div>`;
+  d.className = ''; d.innerHTML = `<h2 id="dialog-title">${t('disconnect')}</h2><p>${esc(t('sure', { s: name }))}</p><div class="line"><button class="btn" id="yes">${t('disconnect')}</button><button class="btn soft" data-close>${t('cancel')}</button></div>`;
   d.showModal(); el('yes').onclick = async () => { await ask('/api/disconnect', { id }); d.close(); await load(); };
 }
 
 document.addEventListener('click', (e) => {
-  const b = (e.target as Element).closest<HTMLElement>('button,[data-app]'); if (!b) return;
+  const b = (e.target as Element).closest<HTMLElement>('button,[data-app],[data-card]'); if (!b) return;
   const v = b.dataset;
   if (b.hasAttribute('data-close')) return el<HTMLDialogElement>('dialog').close();
+  if (v.card) return showCard(v.card);
   if (v.connect) return connect(data.kinds.find((k) => k.id === v.connect)!);
   if (v.drop) return drop(Number(v.drop));
   if (v.fill) return fill(Number(v.fill));

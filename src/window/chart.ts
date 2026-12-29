@@ -1,7 +1,7 @@
 import type { Series } from '../core/views.ts';
 import type { speaker } from './text.ts';
 
-export interface ChartInput { series: Series[]; names: string[]; before?: (number | null)[]; marks: { day: string; label: string }[]; say: ReturnType<typeof speaker> }
+export interface ChartInput { series: Series[]; names: string[]; before?: (number | null)[]; marks: { day: string; label: string; key: string }[]; say: ReturnType<typeof speaker> }
 
 /** Stacked bars per day. A day a store has not given yet stays empty and the tip says so: it is never drawn as zero. */
 export function draw(box: HTMLElement, o: ChartInput): void {
@@ -25,7 +25,7 @@ export function draw(box: HTMLElement, o: ChartInput): void {
   if (o.before) { let pen = 'M'; h += `<path d="${o.before.map((v, i) => { if (v === null) { pen = 'M'; return ''; } const c = `${pen}${X(i).toFixed(1)} ${Y(v).toFixed(1)}`; pen = 'L'; return c; }).join('')}" fill="none" stroke="var(--grey)" stroke-width="2" stroke-linejoin="round"/>`; }
   const every = Math.max(1, Math.round(n / (W > 620 ? 6 : 3)));
   for (let i = n - 1; i >= 0; i -= every) if (X(i) > L + 20) h += `<text x="${Math.min(X(i), W - 20)}" y="${H - B + 20}" text-anchor="middle">${date(span[i])}</text>`;
-  for (const m of o.marks) { const i = span.indexOf(m.day); if (i < 0) continue; const x = X(i), y = H - 12; h += `<line x1="${x}" x2="${x}" y1="${T}" y2="${y - 8}" stroke="var(--ink)" stroke-dasharray="2 4" opacity=".4"/><path d="M${x - 7} ${y + 5}h14l-7-12z" fill="var(--ink)"/>`; }
+  for (const m of o.marks) { const i = span.indexOf(m.day); if (i < 0) continue; const x = X(i), y = H - 12; h += `<line x1="${x}" x2="${x}" y1="${T}" y2="${y - 8}" stroke="var(--ink)" stroke-dasharray="2 4" opacity=".4"/><g data-card="${esc(m.key)}"><rect x="${x - 13}" y="${y - 14}" width="26" height="26" fill="transparent"/><path d="M${x - 7} ${y + 5}h14l-7-12z" fill="var(--ink)"/></g>`; }
   svg.innerHTML = `${h}<line class="at" y1="${T}" y2="${H - B}" stroke="var(--ink)" visibility="hidden"/>`;
   const at = svg.querySelector('.at')!;
   svg.onpointermove = (e) => {

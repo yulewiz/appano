@@ -25,6 +25,10 @@ The database is one file: `~/Library/Application Support/Appano/appano.db` on th
 | App Store Connect | versions and review state, phased release, reviews and replies, daily downloads | an API key (.p8), key ID, issuer ID; the vendor number for downloads |
 | Google Play | versions and review state, reviews of the last week, daily downloads (3 to 7 days late) | a service account file (JSON), the package name; the report address and the permission "View app information" for downloads |
 
+## The release card
+
+Every version gets a card: downloads in the same number of whole days before and after, how many phones moved to it, the reviews it brought, and what else came out in those days. The card never claims that the version was the reason. You can copy it as a picture, with or without the numbers.
+
 ## Try a connector with your own keys
 
 Node 24 or newer:

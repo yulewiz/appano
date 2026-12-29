@@ -74,9 +74,9 @@ test('a review that changes is updated, what the store leaves out is kept', asyn
   assert.deepEqual((await db.all<any>('SELECT place, author, rating, reply FROM reviews')).map((x) => ({ ...x })), [{ place: 'TR', author: 'a', rating: 4, reply: 'Thanks' }]);
 });
 
-test('an icon is asked once a day, kept when the store does not answer, never a trouble', async () => {
+test('the store page is asked once a day, kept when the store does not answer, never a trouble', async () => {
   const db = await openDb(':memory:'), id = await addSource(db, 's', {}, T0); let now = T0, asked = 0, url = 'https://x/1';
-  const c = { ...one('s', () => []), icon: async () => { asked++; if (url === 'down') throw new ConnectorError('network', 'x'); return url; } }, ctx = { get: async (u: string) => ({ status: 200, text: () => `data:image/png;base64,${u.at(-1)}`, json: () => null }) } as any, run = () => sync(db, [{ id, connector: c, ctx }], () => now), seen = async () => (await db.all<any>('SELECT data FROM icons'))[0].data;
+  const c = { ...one('s', () => []), page: async () => { asked++; if (url === 'down') throw new ConnectorError('network', 'x'); return { icon: url }; } }, ctx = { get: async (u: string) => ({ status: 200, text: () => `data:image/png;base64,${u.at(-1)}`, json: () => null }) } as any, run = () => sync(db, [{ id, connector: c, ctx }], () => now), seen = async () => (await db.all<any>('SELECT data FROM icons'))[0].data;
   await run(); assert.equal(await seen(), 'data:image/png;base64,1');
   await db.run('DELETE FROM icons'); await run(); assert.equal(asked, 2, 'a missing icon does not wait for the next round'); asked = 1;
   now = new Date(T0.getTime() + 2 * 3600_000); url = 'https://x/2'; await run(); assert.equal(asked, 1);

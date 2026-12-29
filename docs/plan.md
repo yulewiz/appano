@@ -22,7 +22,7 @@
    - Apple cuts a day in Pacific time in the report, its own page shows UTC: single days may differ by a few, the totals agree.
 2. Database and the sync loop (done: last success per capability, waiting after trouble, 90 days on the first visit). Next: backfill up to a year.
 3. Shell (done on the Mac: window, native door with keychain and signing, menu bar icon, notifications). Next: start with the computer, a try on Windows.
-4. Pages: Connections, Today, Versions, Reviews, Downloads (done, in `src/window`). Next: the release card, moving a store page to another app, settings.
+4. Pages: Connections, Today, Versions, Reviews, Downloads (done, in `src/window`). The release card (`src/core/card.ts`: the release day from the user, the store page, what Appano saw or Apple's report, in this order; the same number of whole days on both sides). Next: moving a store page to another app, settings.
 5. Mac signing with a distribution certificate and notarization, Windows signing, updates.
 
 Later: revenue (RevenueCat, Stripe), your own numbers (JSON address, SQL), crashes (Sentry), posts, site, viewing from the phone.

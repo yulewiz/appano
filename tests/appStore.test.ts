@@ -39,9 +39,11 @@ test('reviews: pages until the start day, keeps the reply', async () => {
   assert.deepEqual(r.map((x) => x.type === 'review' && [x.id, x.reply?.body]), [['1', 'Thanks'], ['2', undefined], ['3', undefined]]); assert.equal(calls.length, 2);
 });
 
-const SALES = ['Provider\tProduct Type Identifier\tUnits\tCountry Code\tApple Identifier', 'X\t1F\t5\tUS\t100', 'X\t1F\t2\tTR\t100', 'X\t1F\t1\tUS\t100', 'X\t3F\t4\tUS\t100', 'X\t7F\t90\tUS\t100', 'X\tIAY\t3\tUS\t555', 'X\t1F\t9\tUS\t200'].join('\n');
+const SALES = ['Provider\tProduct Type Identifier\tUnits\tCountry Code\tApple Identifier\tVersion', 'X\t1F\t5\tUS\t100\t2.0', 'X\t1F\t2\tTR\t100\t2.0', 'X\t1F\t1\tUS\t100\t1.9', 'X\t3F\t4\tUS\t100\t2.0', 'X\t7F\t90\tUS\t100\t2.0', 'X\tIAY\t3\tUS\t555\t ', 'X\t1F\t9\tUS\t200\t1.0'].join('\n');
 test('downloads: first and repeat apart; updates, purchases and other apps are left out', () => {
-  assert.deepEqual(parseSales(SALES, '100', '2026-12-24').map((m) => [m.name, m.dims?.country, m.value]), [['installs.first', 'US', 6], ['installs.first', 'TR', 2], ['installs.repeat', 'US', 4]]);
+  const all = parseSales(SALES, '100', '2026-12-24');
+  assert.deepEqual(all.filter((m) => m.name.startsWith('version.')).map((m) => [m.name, m.dims?.version, m.value]), [['version.first', '2.0', 7], ['version.first', '1.9', 1], ['version.update', '2.0', 90]]);
+  assert.deepEqual(all.filter((m) => m.name.startsWith('installs.')).map((m) => [m.name, m.dims?.country, m.value]), [['installs.first', 'US', 6], ['installs.first', 'TR', 2], ['installs.repeat', 'US', 4]]);
   assert.throws(() => parseSales('a\tb\n1\t2', '100', '2026-12-24'), /columns changed/);
 });
 
@@ -49,7 +51,7 @@ test('downloads: a gzip file per day, a missing day is skipped and today is neve
   const q = (d: string) => '/v1/salesReports?' + new URLSearchParams({ 'filter[frequency]': 'DAILY', 'filter[reportType]': 'SALES', 'filter[reportSubType]': 'SUMMARY', 'filter[vendorNumber]': '8', 'filter[reportDate]': d });
   const { ctx, calls } = fake(appStore, { vendorNumber: '8' }, { [q('2026-12-22')]: new Uint8Array(gzipSync(SALES)) });
   const r = await appStore.read(ctx, 'installs', P, '2026-12-22');
-  assert.equal(r.length, 3); assert.deepEqual(calls.map((u) => u.searchParams.get('filter[reportDate]')), ['2026-12-22', '2026-12-23', '2026-12-24']);
+  assert.equal(r.filter((x) => x.type === 'metric' && x.name.startsWith('installs.')).length, 3); assert.deepEqual(calls.map((u) => u.searchParams.get('filter[reportDate]')), ['2026-12-22', '2026-12-23', '2026-12-24']);
 });
 
 test('check: says which permission is missing and does not stop at the first one', async () => {

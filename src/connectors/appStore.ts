@@ -1,6 +1,6 @@
 import { ensure } from '../core/errors.ts';
 import { twoLetters } from '../core/places.ts';
-import { ConnectorError, type Connector, type Context, type Metric, type Product, type Release, type ReleaseState, type Review } from '../core/types.ts';
+import { ConnectorError, type Connector, type Context, type Metric, type Page, type Product, type Release, type ReleaseState, type Review } from '../core/types.ts';
 
 const API = 'https://api.appstoreconnect.apple.com';
 
@@ -15,7 +15,7 @@ const STATE: Record<string, ReleaseState> = {
 const PHASE = [1, 2, 5, 10, 20, 50, 100];
 
 /** Sales report: product types that are first downloads and repeat downloads of an app. Updates and purchases are neither. */
-const FIRST = new Set(['1', '1F', '1T', 'F1', '1E', '1EP', '1EU']), REPEAT = new Set(['3', '3F', '3T', 'F3']);
+const FIRST = new Set(['1', '1F', '1T', 'F1', '1E', '1EP', '1EU']), REPEAT = new Set(['3', '3F', '3T', 'F3']), UPDATE = new Set(['7', '7F', '7T', 'F7']);
 
 const get = async (ctx: Context, path: string, query: Record<string, string>, what: string) => ensure(await ctx.get(API + path, query), what).json();
 
@@ -58,27 +58,30 @@ async function reviews(ctx: Context, p: Product, since: string): Promise<Review[
   return out;
 }
 
-/** One day of the Sales and Trends report (tab separated). Rows of other apps and of in-app purchases are skipped. */
+/** One day of the Sales and Trends report (tab separated). Rows of other apps and of in-app purchases are skipped.
+ * `version.*` say the same downloads once more, by version instead of by country, and the updates to it. */
 export function parseSales(tsv: string, appId: string, day: string): Metric[] {
   const [head, ...lines] = tsv.trim().split('\n').map((l) => l.replace(/\r$/, '').split('\t')), col = (n: string) => head.indexOf(n);
-  const id = col('Apple Identifier'), kind = col('Product Type Identifier'), units = col('Units'), place = col('Country Code');
+  const id = col('Apple Identifier'), kind = col('Product Type Identifier'), units = col('Units'), place = col('Country Code'), version = col('Version');
   if (id < 0 || kind < 0 || units < 0 || place < 0) throw new ConnectorError('schema', 'Sales report: columns changed');
   const sum = new Map<string, number>();
+  const add = (name: string, dim: string, x: string, n: number) => { const k = `${name}|${dim}|${x}`; sum.set(k, (sum.get(k) ?? 0) + n); }, ofVersion = (name: string, l: string[], n: number) => { if (l[version]?.trim()) add(name, 'version', l[version].trim(), n); };
   for (const l of lines) {
     if (l[id] !== appId) continue;
+    if (UPDATE.has(l[kind]) && Number(l[units]) > 0) ofVersion('version.update', l, Number(l[units]));
     const name = FIRST.has(l[kind]) ? 'installs.first' : REPEAT.has(l[kind]) ? 'installs.repeat' : null, n = Number(l[units]);
     if (!name || !Number.isFinite(n)) continue;
-    const k = `${name}|${l[place]}`; sum.set(k, (sum.get(k) ?? 0) + n);
+    add(name, 'country', l[place], n); if (name === 'installs.first') ofVersion('version.first', l, n);
   }
-  return [...sum].map(([k, value]) => { const [name, country] = k.split('|'); return { type: 'metric', store: 'app-store', productId: appId, day, name, value, dims: { country }, complete: true }; });
+  return [...sum].map(([k, value]) => { const [name, dim, x] = k.split('|'); return { type: 'metric', store: 'app-store', productId: appId, day, name, value, dims: { [dim]: x }, complete: true }; });
 }
 
-/** The icon people see in the store. Before the first release: the one of the newest build. */
-async function icon(ctx: Context, p: Product): Promise<string | undefined> {
-  const live = ensure(await ctx.get('https://itunes.apple.com/lookup', { id: p.id }), 'Icon').json().results?.[0]?.artworkUrl512;
-  if (live) return String(live).replace(/\/512x512bb\.\w+$/, '/256x256bb.png');
+/** What people see in the store. Before the first release: the icon of the newest build. */
+async function page(ctx: Context, p: Product): Promise<Page> {
+  const live = ensure(await ctx.get('https://itunes.apple.com/lookup', { id: p.id }), 'Store page').json().results?.[0];
+  if (live) return { icon: live.artworkUrl512?.replace(/\/512x512bb\.\w+$/, '/256x256bb.png'), ...(live.version && live.currentVersionReleaseDate ? { version: live.version, releasedAt: live.currentVersionReleaseDate } : {}) };
   const d = await get(ctx, '/v1/builds', { 'filter[app]': p.id, sort: '-uploadedDate', limit: '1', 'fields[builds]': 'iconAssetToken' }, 'Icon');
-  return d.data?.[0]?.attributes?.iconAssetToken?.templateUrl?.replace('{w}', '256').replace('{h}', '256').replace('{f}', 'png');
+  return { icon: d.data?.[0]?.attributes?.iconAssetToken?.templateUrl?.replace('{w}', '256').replace('{h}', '256').replace('{f}', 'png') };
 }
 
 async function installs(ctx: Context, p: Product, since: string): Promise<Metric[]> {
@@ -94,14 +97,15 @@ async function installs(ctx: Context, p: Product, since: string): Promise<Metric
     const late = r.status === 404 && end.getTime() - d.getTime() < 3 * 864e5;
     if (late) return [];
     const rows = r.status === 404 ? [] : parseSales(ensure(r, 'Downloads').text(), p.id, day);
-    return rows.length ? rows : [{ type: 'metric', store: 'app-store', productId: p.id, day, name: 'installs.first', value: 0, complete: true }];
+    // A day with updates but without a download is a real zero too.
+    return rows.some((m) => m.name === 'installs.first') ? rows : [...rows, { type: 'metric', store: 'app-store', productId: p.id, day, name: 'installs.first', value: 0, complete: true }];
   };
   for (let i = 0; i < days.length; i += 6) out.push(...(await Promise.all(days.slice(i, i + 6).map(one))));
   return out.flat();
 }
 
 export const appStore: Connector = {
-  id: 'app-store-connect', name: 'App Store Connect', hosts: ['api.appstoreconnect.apple.com'], open: ['itunes.apple.com', ...[1, 2, 3, 4, 5].map((n) => `is${n}-ssl.mzstatic.com`)], icon,
+  id: 'app-store-connect', name: 'App Store Connect', hosts: ['api.appstoreconnect.apple.com'], open: ['itunes.apple.com', ...[1, 2, 3, 4, 5].map((n) => `is${n}-ssl.mzstatic.com`)], page, revision: 1,
   auth: { type: 'app-store-connect', keyId: 'keyId', issuerId: 'issuerId', privateKey: 'privateKey' },
   fields: [
     { key: 'privateKey', label: 'API key file (.p8)', kind: 'file', secret: true },

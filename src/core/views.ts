@@ -84,11 +84,6 @@ export function countries(b: Board, appId: number | null, span: string[]): { cou
   return [...by].map(([country, value]) => ({ country, value })).filter((x) => x.value > 0).sort((x, y) => y.value - x.value);
 }
 
-/** The day a version reached the store: only when Appano itself saw it happen. */
-export const releaseDays = (b: Board, appId: number | null): { day: string; label: string; store: string }[] => b.steps
-  .filter((s) => s.state === 'live' || s.state === 'rolling_out')
-  .flatMap((s) => { const p = b.products.find((x) => x.store === s.store && x.id === s.productId); return p && (appId === null || p.appId === appId) ? [{ day: s.at.slice(0, 10), label: s.version, store: s.store }] : []; });
-
 /** When was this page's data last really read. The oldest success counts. */
 export function freshness(b: Board, appId: number | null): { oldest: string | null; broken: SyncRow[] } {
   const own = b.syncs.filter((s) => b.products.some((p) => p.store === s.store && p.id === s.productId && (appId === null || p.appId === appId)));

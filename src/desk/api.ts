@@ -1,7 +1,7 @@
 // What the window may ask for. The same questions work in the desktop app and over the local server: only the desk below
 // them differs. Web standards only.
 import { CONNECTORS } from '../connectors/index.ts';
-import { addSource, listProducts, listSources, listSyncs, removeSource, type Db, type SourceRow } from '../core/db.ts';
+import { addSource, listProducts, listSources, listSyncs, removeSource, saveReleased, type Db, type SourceRow } from '../core/db.ts';
 import { sync, type Live } from '../core/sync.ts';
 import { ConnectorError, type Connector, type Context } from '../core/types.ts';
 import type { Board } from '../core/views.ts';
@@ -34,6 +34,11 @@ export function api(desk: Desk, now = () => new Date()): Ask {
       });
     },
     '/api/disconnect': (_, body) => turn(async () => { const s = (await listSources(desk.db)).find((x) => x.id === Number(body.id)); if (s) { await desk.forget(s.id, kind(s.connector)); await removeSource(desk.db, s.id); } return {}; }),
+    '/api/released': (_, body) => turn(async () => {
+      const day = String(body.day ?? '');
+      if (day && (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(Date.parse(day)))) throw new ConnectorError('schema', 'This is not a day');
+      await saveReleased(desk.db, 'user', String(body.store), String(body.productId), String(body.version), day || null); return {};
+    }),
     '/api/fields': (_, body) => turn(async () => { await fill(desk.db, Number(body.id), body.values ?? {}); return {}; }),
   };
   return async (path, body) => { if (!Object.hasOwn(all, path)) throw new ConnectorError('missing', 'Unknown'); return all[path](path, body); };
@@ -50,7 +55,7 @@ export async function board(db: Db, now: Date): Promise<Board> {
   const from = new Date(now.getTime() - 200 * 864e5).toISOString().slice(0, 10), icons = new Map((await db.all<any>('SELECT store, product_id, data FROM icons WHERE data IS NOT NULL')).map((x) => [`${x.store}\n${x.product_id}`, x.data as string]));
   return {
     now: now.toISOString(), apps: await db.all('SELECT id, name FROM apps ORDER BY id'), sources: (await listSources(db)).map(({ id, connector }) => ({ id, connector })), products: (await listProducts(db)).map((p) => ({ ...p, icon: icons.get(`${p.store}\n${p.id}`) })),
-    releases: await db.all("SELECT 'release' type, store, product_id productId, platform, version, state, raw, created_at createdAt, rollout, seen_at seenAt FROM releases"),
+    releases: await db.all("SELECT 'release' type, store, product_id productId, platform, version, state, raw, created_at createdAt, rollout, seen_at seenAt, released_at releasedAt, released_by releasedBy FROM releases"),
     steps: await db.all('SELECT store, product_id productId, platform, version, state, at FROM release_steps'),
     reviews: (await db.all<any>('SELECT * FROM reviews')).map((r) => ({ type: 'review', store: r.store, productId: r.product_id, id: r.id, rating: r.rating, title: r.title, body: r.body, author: r.author, place: r.place, version: r.version, at: r.at, ...(r.reply ? { reply: { body: r.reply, at: r.reply_at } } : {}) })),
     metrics: (await db.all<any>('SELECT * FROM metrics WHERE day >= ?', from)).map((m) => ({ type: 'metric', store: m.store, productId: m.product_id, day: m.day, name: m.name, value: m.value, dims: JSON.parse(m.dims), complete: !!m.complete })),
