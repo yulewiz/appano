@@ -48,6 +48,11 @@ test('connections from another device: tried first, kept once, a key that fails 
   assert.equal((await listSources(db)).length, 1, 'the same connection only renews its key'); assert.deepEqual(kept, [1, 1]);
   status = 401; await assert.rejects(ask('/api/hand-in', { code: 'X' }), /not accepted/); assert.equal(kept.length, 2);
   await assert.rejects(api(nodeDesk(db, memory()))('/api/hand-over', {}), /Only a Mac/);
+  // An Admin key goes to a phone only when the user insists.
+  await addSource(db, 'app-store-connect', { keyId: 'K' }, new Date(NOW)); let users = 200;
+  const mac = api({ ...nodeDesk(db, memory()), saved: async () => ({ ...ctx, get: async () => ({ status: users }) }) as any, handOver: async (l) => `${l.length}` });
+  assert.deepEqual(await mac('/api/hand-over', {}), { strong: ['App Store Connect'] }); assert.deepEqual(await mac('/api/hand-over', { anyway: true }), { code: '2' });
+  users = 403; assert.deepEqual(await mac('/api/hand-over', {}), { code: '2' });
 });
 test('what a key can go wrong with is said in Turkish too', () => {
   const said = (f: string) => [...readFileSync(new URL(`../${f}`, import.meta.url), 'utf8').matchAll(/(?:ConnectorError|trouble)\("?'?(?:auth|permission)"?'?, ["']([^"']+)["']/g)].map((m) => m[1]);

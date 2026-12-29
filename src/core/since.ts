@@ -28,7 +28,7 @@ export function since(b: Board, appId: number | null): Since | null {
   const changed = new Map<string, Since['changed'][number]>();
   for (const c of mine(b.changes, (x) => x.at).sort((x, y) => x.at.localeCompare(y.at))) { const review = b.reviews.find((r) => r.store === c.store && r.productId === c.productId && r.id === c.id), k = `${c.store}\n${c.id}`; if (review && !changed.has(k)) changed.set(k, { appId: c.appId, review, was: c }); }
   return {
-    from, downloads: [...by.values()], states: mine(b.steps, (x) => x.at).filter((s) => TOLD.has(s.state)).sort((x, y) => y.at.localeCompare(x.at)),
+    from, downloads: [...by.values()].filter((d) => d.value > 0), states: mine(b.steps, (x) => x.at).filter((s) => TOLD.has(s.state)).sort((x, y) => y.at.localeCompare(x.at)),
     reviews: mine(b.reviews, (x) => x.seenAt).filter((r) => !changed.has(`${r.store}\n${r.id}`)).sort((x, y) => y.at.localeCompare(x.at)), changed: [...changed.values()],
     moments: moments(b).filter((m) => (appId === null || m.appId === appId) && m.at !== null && m.at > from),
   };

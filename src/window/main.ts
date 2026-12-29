@@ -229,11 +229,15 @@ function connect(k: Kind): void {
   };
   d.showModal();
 }
-/** On the Mac: the locked file goes out over AirDrop, the code is shown here. */
-async function send(): Promise<void> {
-  const d = el<HTMLDialogElement>('dialog'); let code: string;
-  try { code = (await ask('/api/hand-over', {})).code; } catch (e) { return toast(why(e)); }
-  d.className = ''; d.innerHTML = `<h2 id="dialog-title">${t('handOver')}</h2><p>${t('handOverHow')}</p><div class="code" aria-label="${esc([...code].join(' '))}">${esc(code)}</div><p class="note">${t('handOverNote')}</p><div class="line"><button class="btn" data-close>${t('close')}</button></div>`;
+/** On the Mac: the code first, then the locked file goes out over AirDrop, as often as needed. */
+async function send(anyway = false): Promise<void> {
+  const d = el<HTMLDialogElement>('dialog'); let got: { code?: string; strong?: string[] };
+  try { got = await ask('/api/hand-over', { anyway }); } catch (e) { return toast(why(e)); }
+  const title = `<h2 id="dialog-title">${t('handOver')}</h2>`, line = (a: string, b: string) => `<div class="line"><button class="btn" type="button" data-go>${a}</button><button class="btn soft" type="button" data-close>${b}</button></div>`;
+  d.className = ''; if (d.open) d.close();
+  if (!got.code) d.innerHTML = `${title}<p>${t('handStrong', { s: esc(got.strong!.join(', ')) })}</p><p class="note">${t('handStrongHow')}</p>${line(t('handAnyway'), t('cancel'))}`;
+  else d.innerHTML = `${title}<p>${t('handOverHow')}</p><div class="code" aria-label="${esc([...got.code].join(' '))}">${esc(got.code)}</div><p class="note">${t('handOverNote')}</p><p class="bad" role="alert"></p>${line(t('handSend'), t('close'))}`;
+  d.querySelector<HTMLButtonElement>('[data-go]')!.onclick = async () => { if (!got.code) return send(true); try { await ask('/api/hand-send', {}); } catch (e) { d.querySelector('.bad')!.textContent = why(e); } };
   d.showModal();
 }
 /** On the phone. `here`: the system already gave us the file. */

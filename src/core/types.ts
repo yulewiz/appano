@@ -60,6 +60,8 @@ export interface Connector {
   read(ctx: Context, capability: Capability, product: Product, since: string): Promise<Row[]>;
   /** What the public store page says: address of the icon (about 256 pixels) and when the version people get now came out. */
   page?(ctx: Context, product: Product): Promise<Page>;
+  /** Can this key do far more than Appano needs? Asked before it goes to a phone. */
+  strong?(ctx: Context): Promise<boolean>;
   /** Raised when `read` learns to bring more. The next read then goes back to the first day once. */
   revision?: number;
 }

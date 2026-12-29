@@ -69,29 +69,46 @@ async fn door_get(door: Doors<'_>, source: Option<i64>, attempt: Option<u64>, ur
 #[derive(Default)]
 struct Waiting(Mutex<Option<Vec<u8>>>);
 
-/// Locks every connection into one file and offers it over AirDrop. Gives back the code to show.
+#[cfg(target_os = "macos")]
+fn hand_file(app: &AppHandle) -> Option<PathBuf> {
+    app.path().app_cache_dir().ok().map(|d| d.join("Appano.appano"))
+}
+
+/// Locks every connection into one file and gives back the code to show.
 #[cfg(target_os = "macos")]
 #[tauri::command]
 async fn hand_over(app: AppHandle, door: Doors<'_>, list: Vec<(i64, String, Values)>) -> Result<String, Trouble> {
-    let no = |_| Trouble { trouble: "auth", message: "The file could not be made".into() };
-    let door = door.inner().clone();
-    let (file, code) = tauri::async_runtime::spawn_blocking(move || door.hand_over(list)).await.map_err(|_| no(()))??;
-    let dir = app.path().app_cache_dir().map_err(|_| no(()))?;
-    let path = dir.join("Appano.appano");
-    std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, file)).map_err(|_| no(()))?;
-    let shown = path.clone();
-    let _ = app.run_on_main_thread(move || airdrop(&shown));
+    use std::{io::Write, os::unix::fs::OpenOptionsExt};
+    let no = || Trouble { trouble: "auth", message: "The file could not be made".into() };
+    let (door, path) = (door.inner().clone(), hand_file(&app).ok_or_else(no)?);
+    let (file, code) = tauri::async_runtime::spawn_blocking(move || door.hand_over(list)).await.map_err(|_| no())??;
+    if let Some(dir) = path.parent() { let _ = std::fs::create_dir_all(dir); }
+    let _ = std::fs::remove_file(&path);
+    std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path).and_then(|mut f| f.write_all(&file)).map_err(|_| no())?;
     // Long enough to send it, then it is gone from this computer.
     thread::spawn(move || {
         thread::sleep(Duration::from_secs(600));
-        let _ = std::fs::remove_file(path);
+        if std::fs::read(&path).is_ok_and(|now| now == file) { let _ = std::fs::remove_file(path); }
     });
     Ok(code)
+}
+/// Offers the file over AirDrop. The code stays on the screen behind it.
+#[cfg(target_os = "macos")]
+#[tauri::command]
+fn hand_send(app: AppHandle) -> Result<(), Trouble> {
+    let path = hand_file(&app).filter(|p| p.exists()).ok_or(Trouble { trouble: "missing", message: "The file is gone, start again".into() })?;
+    let _ = app.run_on_main_thread(move || airdrop(&path));
+    Ok(())
 }
 #[cfg(not(target_os = "macos"))]
 #[tauri::command]
 fn hand_over() -> Result<String, Trouble> {
     Err(Trouble { trouble: "missing", message: "Only a Mac can send it".into() })
+}
+#[cfg(not(target_os = "macos"))]
+#[tauri::command]
+fn hand_send() -> Result<(), Trouble> {
+    hand_over().map(|_| ())
 }
 
 #[cfg(target_os = "macos")]
@@ -207,11 +224,14 @@ pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![db_all, db_batch, door_try, door_keep, door_open, door_forget, door_get, open_page, platform, notify, menus, hand_over, hand_waiting, hand_in])
+        .invoke_handler(tauri::generate_handler![db_all, db_batch, door_try, door_keep, door_open, door_forget, door_get, open_page, platform, notify, menus, hand_over, hand_send, hand_waiting, hand_in])
         .setup(|app| {
             app.manage(Stores { own: Store::open(&data_file(app.handle())?)?, demo: Store::memory()? });
             app.manage(Arc::new(Door::new()));
             app.manage(Waiting::default());
+            // One that was left behind when Appano was closed early.
+            #[cfg(target_os = "macos")]
+            if let Some(p) = hand_file(app.handle()) { let _ = std::fs::remove_file(p); }
             let w = WebviewWindowBuilder::new(app, "main", WebviewUrl::default()).on_navigation(|u| u.scheme() == "tauri" || u.host_str() == Some("tauri.localhost"));
             // The board keeps itself fresh while the window is closed.
             #[cfg(desktop)]

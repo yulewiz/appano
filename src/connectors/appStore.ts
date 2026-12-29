@@ -119,6 +119,8 @@ export const appStore: Connector = {
     const d = await get(ctx, '/v1/apps', { limit: '200', 'fields[apps]': 'name,bundleId' }, 'Apps');
     return (d.data ?? []).map((a: any) => ({ store: 'app-store', id: a.id, name: a.attributes.name, platform: 'ios', bundle: a.attributes.bundleId }));
   },
+  // Only an Admin key may see the people of the team.
+  async strong(ctx) { return (await ctx.get(`${API}/v1/users`, { limit: '1' })).status === 200; },
   async read(ctx, capability, product, since) {
     if (capability === 'releases') return releases(ctx, product);
     if (capability === 'reviews') return reviews(ctx, product, since);

@@ -17,6 +17,8 @@ export interface Desk {
   forget(id: number, c: Connector): Promise<void>;
   /** Locks every connection into a file for the phone and gives back its code. Only on a Mac. */
   handOver?(list: SourceRow[]): Promise<string>;
+  /** Opens AirDrop with that file. */
+  handSend?(): Promise<void>;
   /** Opens such a file: every connection in it can be tried and kept like a typed one. */
   handIn?(code: string, file?: string): Promise<{ connector: Connector; fields: Record<string, string>; ctx: Context; keep(id: number): Promise<void> }[]>;
 }
@@ -40,7 +42,13 @@ export function api(desk: Desk, now = () => new Date()): Ask {
         return { id };
       });
     },
-    '/api/hand-over': async () => { if (!desk.handOver) throw new ConnectorError('missing', 'Only a Mac can send it'); return { code: await desk.handOver(await listSources(desk.db)) }; },
+    '/api/hand-over': async (_, body) => {
+      if (!desk.handOver) throw new ConnectorError('missing', 'Only a Mac can send it');
+      const list = await listSources(desk.db), strong: string[] = [];
+      if (body?.anyway !== true) for (const s of list) { const c = kind(s.connector); if (c.strong && await c.strong(await desk.saved(s, c))) strong.push(c.name); }
+      return strong.length ? { strong } : { code: await desk.handOver(list) };
+    },
+    '/api/hand-send': async () => { await desk.handSend?.(); return {}; },
     '/api/hand-in': async (_, body) => {
       if (!desk.handIn) throw new ConnectorError('missing', 'There is no file from another device');
       let kept = 0; let last: unknown = null;
