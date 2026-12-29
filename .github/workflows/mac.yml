@@ -2,13 +2,17 @@
 name: Mac
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: Which Mac of GitHub builds it. macos-15-intel often has no queue; the program is the same.
+        default: macos-latest
   push:
     tags: ['v*']
 permissions:
   contents: read
 jobs:
   app:
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner || 'macos-latest' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
