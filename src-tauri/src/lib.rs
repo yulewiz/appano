@@ -123,9 +123,14 @@ fn airdrop(path: &std::path::Path) {
     }
 }
 
-/// Is there a hand-over file waiting for its code?
+/// Is there a hand-over file waiting for its code? The window asks when it opens.
 #[tauri::command]
-fn hand_waiting(waiting: State<Waiting>) -> bool {
+fn hand_waiting(_app: AppHandle, waiting: State<Waiting>) -> bool {
+    // A file that starts Appano is not announced (tao 0.37), iOS only leaves its copy in this folder.
+    #[cfg(target_os = "ios")]
+    if let Some(all) = _app.path().document_dir().ok().and_then(|d| std::fs::read_dir(d.join("Inbox")).ok()) {
+        for e in all.flatten() { take(&_app, &e.path()); }
+    }
     waiting.0.lock().is_ok_and(|w| w.is_some())
 }
 
@@ -139,19 +144,25 @@ async fn hand_in(door: Doors<'_>, waiting: State<'_, Waiting>, code: String, fil
     tauri::async_runtime::spawn_blocking(move || door.hand_in(&bytes, &code)).await.map_err(|_| Trouble { trouble: "auth", message: "The code does not fit this file".into() })?
 }
 
-/// The system opened a file with Appano. Our copy of it is deleted at once.
+/// Reads a hand-over file into memory. On a phone it is our own copy and is deleted at once.
+#[cfg(any(target_os = "macos", mobile))]
+fn take(app: &AppHandle, path: &std::path::Path) -> bool {
+    if path.extension().is_none_or(|e| e != "appano") { return false; }
+    let small = std::fs::metadata(path).is_ok_and(|m| m.len() < 1_000_000);
+    let bytes = small.then(|| std::fs::read(path).ok()).flatten().filter(|b| hand::is_ours(b));
+    #[cfg(mobile)]
+    let _ = std::fs::remove_file(path);
+    let Some(bytes) = bytes else { return false };
+    if let Ok(mut w) = app.state::<Waiting>().0.lock() { *w = Some(bytes); }
+    true
+}
+
+/// The system opened files with Appano.
 #[cfg(any(target_os = "macos", mobile))]
 fn arrived(app: &AppHandle, urls: &[Url]) {
-    for u in urls {
-        let Some(path) = u.to_file_path().ok().filter(|p| p.extension().is_some_and(|e| e == "appano")) else { continue };
-        let small = std::fs::metadata(&path).is_ok_and(|m| m.len() < 1_000_000);
-        if let Some(bytes) = small.then(|| std::fs::read(&path).ok()).flatten().filter(|b| hand::is_ours(b)) {
-            if let Ok(mut w) = app.state::<Waiting>().0.lock() { *w = Some(bytes); }
-            let _ = app.emit("handed", ());
-        }
-        #[cfg(mobile)]
-        let _ = std::fs::remove_file(&path);
-    }
+    let mut any = false;
+    for u in urls { any |= u.to_file_path().is_ok_and(|p| take(app, &p)); }
+    if any { let _ = app.emit("handed", ()); }
 }
 
 /// Pages of the stores open in the user's browser, nothing else does.
