@@ -194,7 +194,7 @@ function showCard(key: string): void {
   const all = outNow(lines(data, null)), line = all.find((l) => keyOf(l) === key), d = el<HTMLDialogElement>('dialog'); if (!line) return;
   shownCard = key;
   const c = card(data, line), look: CardLook = { app: line.app.name, store: storeName(line.release.store), icon: iconOf(data, line.app.id), hide, say };
-  const twins = all.filter((l) => l.app.id === line.app.id && l.release.version === line.release.version), day = c.released?.day ?? '';
+  const twins = all.filter((l) => l.app.id === line.app.id && l.release.version === line.release.version), day = c.released?.at ? new Date(c.released.at).toLocaleDateString('sv-SE') : c.released?.day ?? '';
   d.className = 'wide';
   d.innerHTML = `<div>${twins.length > 1 ? `<div class="chips">${twins.map((l) => `<button data-card="${esc(keyOf(l))}" aria-pressed="${l === line}">${storeName(l.release.store)}</button>`).join('')}</div>` : ''}${cardPage(c, look)}</div><div class="side">
 <div class="line between"><label><button class="switch" role="switch" aria-checked="${hide}" id="hide" aria-label="${t('hideNumbers')}"></button>${t('hideNumbers')}</label><button class="btn soft" id="copy">${t('copyPicture')}</button></div>
