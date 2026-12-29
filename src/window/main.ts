@@ -205,7 +205,8 @@ ${notes(c, look, storeName)}<form class="line between"><label for="f-day">${t('d
   const day_ = el<HTMLInputElement>('f-day');
   day_.onchange = async () => { if (day_.value && day_.value < '2008-07-10') return; await ask('/api/released', { store: line.release.store, productId: line.release.productId, version: line.release.version, day: day_.value }); await load(); if (d.open) showCard(key); };
   day_.form!.onsubmit = (e) => e.preventDefault();
-  if (!d.open) d.showModal();
+  // Nothing to type here: the window itself gets the focus, not the first switch.
+  if (!d.open) { d.showModal(); d.tabIndex = -1; d.focus(); }
 }
 function drop(id: number): void {
   const s = data.sources.find((x) => x.id === id)!, name = data.kinds.find((k) => k.id === s.connector)?.name ?? '', d = el<HTMLDialogElement>('dialog');
