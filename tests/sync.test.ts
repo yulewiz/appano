@@ -24,6 +24,15 @@ test('a state change seen by Appano gets a time, the first visit does not', asyn
   assert.deepEqual((await db.all<any>('SELECT state, at FROM release_steps')).map((x) => [x.state, x.at]), [['live', now.toISOString()]]);
 });
 
+test('a version that was renamed before it came out leaves the board, one that came out stays', async () => {
+  const db = await openDb(':memory:'), id = await addSource(db, 's', {}, T0), v = (version: string, state: any): Row => ({ ...rel(state), version } as Row);
+  let rows = [v('1.0', 'live'), v('2.0', 'preparing')], now = T0;
+  const run = () => sync(db, [{ id, connector: one('s', (c) => (c === 'releases' ? rows : [])), ctx: {} as any }], () => now), have = async () => (await db.all<any>('SELECT version FROM releases ORDER BY version')).map((x) => x.version);
+  await run(); assert.deepEqual(await have(), ['1.0', '2.0']);
+  rows = [v('2.0.0', 'submitted')]; now = new Date(T0.getTime() + 2 * 3600_000); await run();
+  assert.deepEqual(await have(), ['1.0', '2.0.0']);
+});
+
 test('one broken permission does not stop the others and keeps the last good time', async () => {
   const db = await openDb(':memory:'), id = await addSource(db, 's', {}, T0);
   let broken = false, now = T0;

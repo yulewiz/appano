@@ -75,7 +75,7 @@ function chart(id: string, s: Series[], before?: (number | null)[]): string {
   return `<div class="legend">${s.map((x) => `<span><i style="background:var(--${inkOf(x.store)})"></i>${esc(storeName(x.store))}</span>`).join('')}${before ? `<span><i class="line" style="background:var(--grey)"></i>${t('previous')}</span>` : ''}${marks.length ? `<span><i class="up"></i>${t('release')}</span>` : ''}</div>
 <div class="chart" id="${id}"><svg role="img" aria-label="${t('total')}"></svg><div class="tip"></div></div>${s.some((x) => x.values.at(-1) === null) ? `<p class="note">${t('chartNote')}</p>` : ''}`;
 }
-const mini = (v: number[]) => { const m = Math.max(1, ...v); return `<svg width="${v.length * 8}" height="34" aria-hidden="true">${v.map((x, i) => `<rect x="${i * 8}" y="${34 - (x / m) * 32}" width="6" height="${(x / m) * 32}" rx="1.5" fill="var(--${i > v.length - 8 ? 'a' : 'grey'})"/>`).join('')}</svg>`; };
+const mini = (v: number[]) => { const m = Math.max(1, ...v), w = 112 / v.length; return `<svg width="112" height="34" aria-hidden="true">${v.map((x, i) => `<rect x="${i * w}" y="${34 - (x / m) * 32}" width="${w * 0.75}" height="${(x / m) * 32}" rx="1.5" fill="var(--a)"/>`).join('')}</svg>`; };
 /** Why there is no chart: a field is missing, or the stores have simply not given a day yet. */
 const whyEmpty = () => t(data.syncs.some((y) => y.capability === 'installs') && !data.syncs.some((y) => y.capability === 'installs' && y.trouble === 'missing') ? 'noDownloadsYet' : 'noDownloadsNote');
 const empty = (b: string, p: string) => `<div class="empty">${icon(ICON.connections, 34)}<b>${b}</b><p>${p}</p><button class="btn" data-page="connections">${t('connections')}</button></div>`;
@@ -97,7 +97,7 @@ function away(): string {
     ...s.downloads.map((x): [number, string, string, string] => [x.appId, t('sinceDown', { a: appName(x.appId), n: x.value }), `${storeName(x.store)}, ${range(x.first, x.last)}`, see_('downloads', ` data-pick="${x.appId}"`)]),
     ...s.moments.map((x): [number, string, string, string] => [x.appId, said(x), `${storeName(x.store)}, ${date(x.day)}`, '']),
   ], ago = say.ago(s.from, data.now);
-  return `<h2>${t('sinceTitle')}<small>${ago}</small></h2>${rows.length ? `<ul class="rows">${rows.slice(0, 8).map(([a, b, p, k]) => `<li>${tile(a)}<div><b>${esc(b)}</b><p class="two">${esc(p)}</p></div>${k}</li>`).join('')}</ul>${rows.length > 8 ? `<p class="note" style="margin-top:10px">${t('sinceMore', { n: rows.length - 8 })}</p>` : ''}` : `<p class="note">${t('sinceNone', { t: ago })}</p>`}`;
+  return `<h2>${t('sinceTitle')}<small>${ago}</small></h2>${rows.length ? `<ul class="rows">${rows.slice(0, 8).map(([a, b, p, k]) => `<li>${tile(a)}<div><b>${esc(b)}</b><p class="two">${esc(p)}</p></div>${k}</li>`).join('')}</ul>${rows.length > 8 ? `<p class="note" style="margin-top:10px">${t('sinceMore', { n: rows.length - 8 })}</p>` : ''}` : `<p class="note">${t('sinceNone')}</p>`}`;
 }
 function firsts(): string {
   const all = moments(data).filter((m) => (see.app === null || m.appId === see.app) && (!see.store || m.store === see.store)), start = data.history.days.filter((d) => !see.store || d.store === see.store).map((d) => d.day).sort()[0];
@@ -113,13 +113,13 @@ const PAGE: Record<Page, () => { body: string; tools?: string }> = {
       return [x.line.app.id, `${t(k, { a: x.line.app.name, v: x.line.release.version })}, ${s}`, t(`${x.kind}Note` as Key, { s: deskName(x.line.product.store) }), `<a class="btn soft" target="_blank" rel="noreferrer" href="${HOME[x.line.product.store] ?? '#'}">${t('open')}</a>`];
     });
     const all = lines(data, null), rows = data.apps.filter((a) => see.app === null || a.id === see.app).map((a) => {
-      const way = onTheWay(all.filter((l) => l.app.id === a.id)), w = period(data, a.id, 7), two = period(data, a.id, 14);
+      const way = onTheWay(all.filter((l) => l.app.id === a.id)), w = period(data, a.id, see.span);
       return `<tr data-app="${a.id}"><td><div class="who">${tile(a.id)}<div><b>${esc(a.name)}</b><small>${data.products.filter((p) => p.appId === a.id).map((p) => storeName(p.store)).join(', ')}</small></div></div></td>
-<td>${way.length ? way.map((l) => `<div class="way">${state(l.release.state)}<small>${esc(l.release.version)}, ${storeName(l.product.store)}</small></div>`).join('') : `<span class="note">${t('noWay')}</span>`}</td><td class="n">${w ? `<b>${num(w.total)}</b><small>${range(w.days[0]!, w.days.at(-1)!)}</small>` : `<span class="note">${t('notGiven')}</span>`}</td><td class="wide">${two ? mini(two.days.map((_, i) => sum(two.now.map((s) => s.values[i])))) : ''}</td></tr>`;
+<td>${way.length ? way.map((l) => `<div class="way">${state(l.release.state)}<small>${esc(l.release.version)}, ${storeName(l.product.store)}</small></div>`).join('') : `<span class="note">${t('noWay')}</span>`}</td><td class="n">${w ? `<b>${num(w.total)}</b><small>${range(w.days[0]!, w.days.at(-1)!)}</small>` : `<span class="note">${t('notGiven')}</span>`}</td><td class="wide">${w ? mini(w.days.map((_, i) => sum(w.now.map((s) => s.values[i])))) : ''}</td></tr>`;
     });
     const s = series();
     return { tools: s.length ? seg() : '', body: `${away()}<h2>${t('waiting')}</h2>${list.length ? `<ul class="rows">${list.map(([a, b, p, k]) => `<li>${a ? tile(a) : `<div class="tile plug" aria-hidden="true">${icon(ICON.connections, 26)}</div>`}<div><b>${esc(b)}</b><p>${esc(p)}</p></div>${k}</li>`).join('')}</ul>` : `<p class="note">${t('nothing')}</p>`}
-<h2>${see.app === null ? t('apps', { n: data.apps.length }) : esc(appName(see.app))}</h2><div class="scroll"><table class="tb-apps"><thead><tr><th>${t('app')}</th><th>${t('onWay')}</th><th class="n">${t('last7')}</th><th class="wide">${t('last14')}</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>
+<h2>${see.app === null ? t('apps', { n: data.apps.length }) : esc(appName(see.app))}</h2><div class="scroll"><table class="tb-apps"><thead><tr><th>${t('app')}</th><th>${t('onWay')}</th><th class="n">${t('downloads')}</th><th class="wide">${t('days', { n: see.span })}</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>
 <h2>${t('downloads')}</h2>${s.length ? chart('c1', s) : empty(t('noDownloads'), whyEmpty())}` };
   },
   versions() {

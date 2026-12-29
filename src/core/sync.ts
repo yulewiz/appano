@@ -1,6 +1,6 @@
 // The loop that keeps the board fresh. It asks each source only when its time has come, remembers what went wrong per
 // capability, and waits longer after each failure. One broken permission never stops the rest.
-import { listProducts, listSyncs, saveProduct, saveReleased, saveRows, type Db } from './db.ts';
+import { dropGone, listProducts, listSyncs, saveProduct, saveReleased, saveRows, type Db } from './db.ts';
 import { ensure } from './errors.ts';
 import { ConnectorError, type Capability, type Connector, type Context, type Product, type Trouble } from './types.ts';
 
@@ -57,7 +57,9 @@ export async function sync(db: Db, live: Live[], now: () => Date, force = false)
     for (const p of products) for (const cap of s.connector.capabilities) {
       if (!due(p.store, p.id, cap)) continue;
       try {
-        await saveRows(db, await s.connector.read(s.ctx, cap, p, await since(db, p.store, p.id, cap, s.connector, now(), !state.some((x) => x.store === p.store && x.productId === p.id && x.capability === cap && x.okAt && fresh(x)))), now(), cap === 'reviews' && s.connector.allReviews ? p : undefined);
+        const rows = await s.connector.read(s.ctx, cap, p, await since(db, p.store, p.id, cap, s.connector, now(), !state.some((x) => x.store === p.store && x.productId === p.id && x.capability === cap && x.okAt && fresh(x))));
+        await saveRows(db, rows, now(), cap === 'reviews' && s.connector.allReviews ? p : undefined);
+        if (cap === 'releases') await dropGone(db, p.store, p.id, rows);
         await mark(db, p.store, p.id, cap, now(), null, s.connector); out.read++;
       } catch (e) {
         if (!(e instanceof ConnectorError)) throw e;

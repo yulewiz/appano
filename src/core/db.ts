@@ -93,6 +93,13 @@ export async function moveProduct(db: Db, store: string, id: string, appId: numb
   await db.run('DELETE FROM apps WHERE id NOT IN (SELECT app_id FROM products)');
 }
 
+/** A version that never came out and that the store no longer lists was renamed or thrown away. One that did come out stays: it is history. */
+export async function dropGone(db: Db, store: string, productId: string, rows: Row[]): Promise<void> {
+  const listed = new Set(rows.flatMap((r) => (r.type === 'release' ? [`${r.platform}\n${r.version}`] : [])));
+  for (const x of await db.all<any>("SELECT platform, version FROM releases WHERE store = ? AND product_id = ? AND state IN ('preparing', 'submitted', 'in_review', 'rejected', 'approved')", store, productId))
+    if (!listed.has(`${x.platform}\n${x.version}`)) await db.run('DELETE FROM releases WHERE store = ? AND product_id = ? AND platform = ? AND version = ?', store, productId, x.platform, x.version);
+}
+
 /** Saves what a connector brought, all of it or nothing. Versions a store no longer lists stay: they are history.
  * `whole`: the rows are every review the store has, so one that is missing was taken down by its writer. */
 export async function saveRows(db: Db, rows: Row[], now: Date, whole?: { store: string; id: string }): Promise<void> {
