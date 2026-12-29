@@ -65,7 +65,7 @@ const PAGE: Record<Page, () => { body: string; tools?: string }> = {
   today() {
     const list = tasks(data, see.app).map((x) => {
       if (x.kind === 'reviews') return [x.app.name, t('tReviews', { a: x.app.name, n: x.count }), t('worst', { n: x.worst }), `<button class="btn soft" data-page="reviews" data-pick="${x.app.id}">${t('see')}</button>`];
-      if (x.kind === 'connection') return [x.product.name, t('tConn', { s: `${storeName(x.product.store)}, ${t(`${x.sync.capability}_` as Key)}` }), trouble(x.sync.trouble!), `<button class="btn soft" data-page="connections">${t('see')}</button>`];
+      if (x.kind === 'connection') return [appName(x.product.appId), t('tConn', { s: `${storeName(x.product.store)}, ${t(`${x.sync.capability}_` as Key)}` }), trouble(x.sync.trouble!), `<button class="btn soft" data-page="connections">${t('see')}</button>`];
       const s = storeName(x.line.product.store), k = { rejected: 'tRejected', approved: 'tApproved', halted: 'tHalted' }[x.kind] as Key;
       return [x.line.app.name, `${t(k, { a: x.line.app.name, v: x.line.release.version })}, ${s}`, t(`${x.kind}Note` as Key, { s }), `<a class="btn soft" target="_blank" rel="noreferrer" href="${HOME[x.line.product.store] ?? '#'}">${t('open')}</a>`];
     });
