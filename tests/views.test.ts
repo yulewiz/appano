@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { CONNECTORS } from '../src/connectors/index.ts';
 import { parseInstalls } from '../src/connectors/googlePlay.ts';
 import type { Release } from '../src/core/types.ts';
-import { byVersion, countries, days, downloads, lines, onTheWay, tasks, type Board } from '../src/core/views.ts';
+import { byVersion, countries, days, downloads, lines, onTheWay, period, tasks, type Board } from '../src/core/views.ts';
 import { memory, nodeDesk, openDb } from '../src/desk/node.ts';
 import { api } from '../src/desk/api.ts';
 import { serve } from '../src/desk/server.ts';
@@ -23,6 +23,15 @@ test('a day the store has not given is empty, a day without downloads is zero', 
 test('with two apps the total ends where the slower one ends', () => {
   const b = board({ metrics: [m('s', 'a', '2026-12-20', 4), m('s', 'a', '2026-12-21', 4), m('s', 'b', '2026-12-20', 1)] });
   assert.deepEqual(downloads(b, null, days('2026-12-21', 2))[0].values, [5, null]);
+});
+test('the stores add up, and a slower store says so', () => {
+  const b = board({ products: [prod('app-store', 'a', 1), prod('google-play', 'g', 1)], metrics: [m('app-store', 'a', '2026-12-14', 10), m('app-store', 'a', '2026-12-25', 91), m('app-store', 'a', '2026-12-26', 3), m('app-store', 'a', '2026-12-27', 3), m('google-play', 'g', '2026-12-14', 1), m('google-play', 'g', '2026-12-25', 5)] });
+  const all = period(b, 1, 7)!, apple = period(b, 1, 7, 'app-store')!, play = period(b, 1, 7, 'google-play')!;
+  assert.deepEqual([all.total, apple.total, play.total], [102, 97, 5]); assert.equal(all.total, apple.total + play.total);
+  assert.deepEqual([all.days, play.days], [apple.days, apple.days]); assert.deepEqual([all.last, all.late], ['2026-12-27', [{ store: 'google-play', last: '2026-12-25' }]]); assert.deepEqual([play.last, play.late], ['2026-12-25', []]);
+  // Play has given five of the seven days, so it is compared with the same five of the week before.
+  assert.deepEqual([all.earlier, apple.earlier, play.earlier], [11, 10, 1]);
+  assert.equal(period(b, 1, 30)!.earlier, null, 'before the first day nothing is known'); assert.equal(period(board({}), 1, 7), null);
 });
 test('repeat downloads are not counted, countries add up', () => {
   const b = board({ metrics: [m('s', 'a', '2026-12-20', 4), m('s', 'a', '2026-12-20', 3, 'US'), m('s', 'a', '2026-12-20', 9, 'TR', 'installs.repeat')] });

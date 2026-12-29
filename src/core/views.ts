@@ -82,6 +82,24 @@ export function downloads(b: Board, appId: number | null, span: string[], countr
   return out;
 }
 
+export interface Period {
+  /** The days counted, and what each chosen store gave on them. */
+  days: string[]; now: Series[]; total: number;
+  /** The same number of days before. `null` when they are not all known. */
+  earlier: number | null;
+  /** Newest day of the chosen stores, and the stores that are not that far yet. */
+  last: string; late: { store: string; last: string }[];
+}
+/** The newest n days, the same ones whichever store is chosen: that way the stores add up. They end where the fastest store
+ * ends. A slower store counts with the days it has given, and is compared with exactly as many days before. */
+export function period(b: Board, appId: number | null, n: number, store = '', country = ''): Period | null {
+  const ends = downloads(b, appId, []).filter((s): s is Series & { last: string } => !!s.last); if (!ends.length) return null;
+  const end = ends.map((s) => s.last).sort().at(-1)!, pick = (to: string) => downloads(b, appId, days(to, n), country).filter((s) => !store || s.store === store);
+  const now = pick(end), old = pick(shift(end, -n)), mine = ends.filter((s) => !store || s.store === store), last = mine.map((s) => s.last).sort().at(-1) ?? end;
+  const pairs = now.flatMap((s) => s.values.flatMap((v, i) => (v === null ? [] : [old.find((o) => o.store === s.store)?.values[i] ?? null])));
+  return { days: days(end, n), now, total: sum(now.flatMap((s) => s.values)), earlier: pairs.length && pairs.every((v) => v !== null) ? sum(pairs) : null, last, late: mine.filter((s) => s.last < last).map(({ store, last }) => ({ store, last })) };
+}
+
 export function countries(b: Board, appId: number | null, span: string[]): { country: string; value: number }[] {
   const own = new Set(b.products.filter((p) => appId === null || p.appId === appId).map((p) => `${p.store}|${p.id}`)), by = new Map<string, number>();
   for (const m of b.metrics) if (DOWNLOAD.has(m.name) && m.dims?.country && own.has(`${m.store}|${m.productId}`) && m.day >= span[0] && m.day <= span.at(-1)!) by.set(m.dims.country, (by.get(m.dims.country) ?? 0) + m.value);

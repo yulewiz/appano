@@ -6,10 +6,10 @@ import { since } from '../core/since.ts';
 import { ConnectorError, type Field } from '../core/types.ts';
 import type { Ask } from '../desk/api.ts';
 import type { Bell } from '../desk/shell.ts';
-import { byVersion, countries, iconOf, dayOf, days, downloads, freshness, IN_STORE, inStore, lines, onTheWay, reviews, shift, sum, tasks, type Board, type Series, type VersionLine } from '../core/views.ts';
+import { byVersion, period, countries, iconOf, dayOf, days, downloads, freshness, IN_STORE, inStore, lines, onTheWay, reviews, shift, sum, tasks, type Board, type Series, type VersionLine } from '../core/views.ts';
 import { card, outNow, released, releaseDays, usualReview } from '../core/card.ts';
 import { notes, page as cardPage, picture, type CardLook } from './card.ts';
-import { draw, type ChartInput } from './chart.ts';
+import { draw, inkOf, type ChartInput } from './chart.ts';
 import { codeTyped } from './code.ts';
 import { deskName, STATE_SAID, storeName, teller } from './said.ts';
 import { LANGS, MENU, speaker, type Key, type Lang } from './text.ts';
@@ -67,19 +67,11 @@ const state = (s: string) => `<span class="state ${TONE[s][1]}" style="--c:var($
 /** The span ends at the last day a store has given, or yesterday when nothing is in: today is never complete. */
 const lastDay = () => shift(dayOf(new Date(data.now)), -1);
 const series = (n = see.span, app = see.app, back = 0): Series[] => downloads(data, app, days(shift(lastDay(), -back), n), see.page === 'downloads' ? see.country : '').filter((s) => see.page !== 'downloads' || !see.store || s.store === see.store);
-/** The newest n days that every store has given, so two periods are always compared at the same length. */
-function whole(app: number | null, n: number): { now: Series[]; before: Series[]; last: string } | null {
-  const lasts = series(1, app).map((s) => s.last).filter((x): x is string => !!x).sort();
-  if (!lasts.length) return null;
-  const pick = (end: string) => downloads(data, app, days(end, n), see.page === 'downloads' ? see.country : '').filter((s) => see.page !== 'downloads' || !see.store || s.store === see.store);
-  return { now: pick(lasts[0]), before: pick(shift(lasts[0], -n)), last: lasts[0] };
-}
-const total = (s: Series[]) => sum(s.flatMap((x) => x.values)), known = (s: Series[]) => s.length > 0 && s.every((x) => x.values.every((v) => v !== null));
 
 function chart(id: string, s: Series[], before?: (number | null)[]): string {
   const marks = releaseDays(data, see.app).filter((m) => !see.store || see.page !== 'downloads' || m.store === see.store).map((m) => ({ day: m.day, label: `${m.label}, ${storeName(m.store)}`, key: keyOf(m.line) }));
   charts.push({ id, input: { series: s, names: s.map((x) => storeName(x.store)), before, marks, say } });
-  return `<div class="legend">${s.map((x, i) => `<span><i style="background:var(--${'ab'[i] ?? 'grey'})"></i>${esc(storeName(x.store))}</span>`).join('')}${before ? `<span><i class="line" style="background:var(--grey)"></i>${t('previous')}</span>` : ''}${marks.length ? `<span><i class="up"></i>${t('release')}</span>` : ''}</div>
+  return `<div class="legend">${s.map((x) => `<span><i style="background:var(--${inkOf(x.store)})"></i>${esc(storeName(x.store))}</span>`).join('')}${before ? `<span><i class="line" style="background:var(--grey)"></i>${t('previous')}</span>` : ''}${marks.length ? `<span><i class="up"></i>${t('release')}</span>` : ''}</div>
 <div class="chart" id="${id}"><svg role="img" aria-label="${t('total')}"></svg><div class="tip"></div></div>${s.some((x) => x.values.at(-1) === null) ? `<p class="note">${t('chartNote')}</p>` : ''}`;
 }
 const mini = (v: number[]) => { const m = Math.max(1, ...v); return `<svg width="${v.length * 8}" height="34" aria-hidden="true">${v.map((x, i) => `<rect x="${i * 8}" y="${34 - (x / m) * 32}" width="6" height="${(x / m) * 32}" rx="1.5" fill="var(--${i > v.length - 8 ? 'a' : 'grey'})"/>`).join('')}</svg>`; };
@@ -120,9 +112,9 @@ const PAGE: Record<Page, () => { body: string; tools?: string }> = {
       return [x.line.app.id, `${t(k, { a: x.line.app.name, v: x.line.release.version })}, ${s}`, t(`${x.kind}Note` as Key, { s: deskName(x.line.product.store) }), `<a class="btn soft" target="_blank" rel="noreferrer" href="${HOME[x.line.product.store] ?? '#'}">${t('open')}</a>`];
     });
     const all = lines(data, null), rows = data.apps.filter((a) => see.app === null || a.id === see.app).map((a) => {
-      const way = onTheWay(all.filter((l) => l.app.id === a.id)), w = whole(a.id, 7), two = whole(a.id, 14);
+      const way = onTheWay(all.filter((l) => l.app.id === a.id)), w = period(data, a.id, 7), two = period(data, a.id, 14);
       return `<tr data-app="${a.id}"><td><div class="who">${tile(a.id)}<div><b>${esc(a.name)}</b><small>${data.products.filter((p) => p.appId === a.id).map((p) => storeName(p.store)).join(', ')}</small></div></div></td>
-<td>${way.length ? way.map((l) => `<div class="way">${state(l.release.state)}<small>${esc(l.release.version)}, ${storeName(l.product.store)}</small></div>`).join('') : `<span class="note">${t('noWay')}</span>`}</td><td class="n">${w ? `<b>${num(total(w.now))}</b><small>${range(w.now[0].days[0]!, w.last)}</small>` : `<span class="note">${t('notGiven')}</span>`}</td><td class="wide">${two ? mini(two.now[0].days.map((_, i) => sum(two.now.map((s) => s.values[i])))) : ''}</td></tr>`;
+<td>${way.length ? way.map((l) => `<div class="way">${state(l.release.state)}<small>${esc(l.release.version)}, ${storeName(l.product.store)}</small></div>`).join('') : `<span class="note">${t('noWay')}</span>`}</td><td class="n">${w ? `<b>${num(w.total)}</b><small>${range(w.days[0]!, w.days.at(-1)!)}</small>` : `<span class="note">${t('notGiven')}</span>`}</td><td class="wide">${two ? mini(two.days.map((_, i) => sum(two.now.map((s) => s.values[i])))) : ''}</td></tr>`;
     });
     const s = series();
     return { tools: s.length ? seg() : '', body: `${away()}<h2>${t('waiting')}</h2>${list.length ? `<ul class="rows">${list.map(([a, b, p, k]) => `<li>${tile(a)}<div><b>${esc(b)}</b><p>${esc(p)}</p></div>${k}</li>`).join('')}</ul>` : `<p class="note">${t('nothing')}</p>`}
@@ -144,12 +136,12 @@ ${old.length ? `<h2>${t('history')}</h2><div class="scroll"><table class="tb-old
     const stores = downloads(data, see.app, [lastDay()]).map((s) => s.store);
     if (!stores.length) return { body: empty(t('noDownloads'), whyEmpty()) };
     if (see.store && !stores.includes(see.store)) see.store = '';
-    const span = days(lastDay(), see.span), all = countries(data, see.app, days(lastDay(), 90)), s = series(), w = whole(see.app, see.span), before = w && known(w.before) ? total(w.before) : null, daily = w ? w.now[0].days.map((_, i) => sum(w.now.map((x) => x.values[i]))) : [];
+    const w = period(data, see.app, see.span, see.store, see.country), span = w?.days ?? days(lastDay(), see.span), all = countries(data, see.app, days(lastDay(), 90)), s = series(), daily = w ? w.days.map((_, i) => sum(w.now.map((x) => x.values[i]))) : [];
     const old = see.previous ? series(see.span, see.app, see.span) : [], list = countries({ ...data, metrics: data.metrics.filter((m) => !see.store || m.store === see.store) }, see.app, span), rest = sum(list.slice(10).map((x) => x.value)), most = Math.max(1, ...list.map((x) => x.value), rest), whole_ = sum(list.map((x) => x.value));
     const bar = (a: string, v: number) => `<li><span>${esc(a)}</span><div><i style="width:${(v / most) * 100}%"></i></div><b>${num(v)}<small>${t('percent', { n: num((v / whole_) * 100) })}</small></b></li>`;
     return { tools: seg(), body: `<div class="filters"><div class="chips"><button data-store="" aria-pressed="${!see.store}">${t('allStores')}</button>${stores.map((x) => `<button data-store="${x}" aria-pressed="${see.store === x}">${storeName(x)}</button>`).join('')}</div>
 <select id="country" aria-label="${t('countries')}"><option value="">${t('allCountries')}</option>${all.map((x) => `<option value="${esc(x.country)}" ${see.country === x.country ? 'selected' : ''}>${esc(place(x.country))}</option>`).join('')}</select><label><button class="switch" role="switch" aria-checked="${see.previous}" id="previous" aria-label="${t('previous')}"></button>${t('previous')}</label></div>
-${w ? `<div class="stats"><div><span>${t('total')}</span><strong>${num(total(w.now))}</strong><i>${before === null ? '' : t('before', { n: see.span, m: num(before) })}</i></div><div><span>${t('average')}</span><strong>${num(total(w.now) / see.span, 1)}</strong><i>${t('best', { n: Math.max(...daily) })}</i></div><div><span>${t('lastIn')}</span><strong>${date(w.last)}</strong><i>${t('lastNote')}</i></div><div><span>${t('countries')}</span><strong>${num(list.length)}</strong></div></div>` : ''}
+${w ? `<div class="stats"><div><span>${t('total')}</span><strong>${num(w.total)}</strong><i>${w.earlier === null ? '' : t('before', { n: see.span, m: num(w.earlier) })}</i></div><div><span>${t('average')}</span><strong>${num(w.total / see.span, 1)}</strong><i>${t('best', { n: Math.max(...daily) })}</i></div><div><span>${t('lastIn')}</span><strong>${date(w.last)}</strong><i>${w.late.length ? w.late.map((x) => t('lateStore', { s: storeName(x.store), d: date(x.last) })).join('<br>') : t('lastNote')}</i></div><div><span>${t('countries')}</span><strong>${num(list.length)}</strong></div></div>` : ''}
 ${s.length ? chart('c1', s, see.previous && old.length ? old[0].days.map((_, i) => (old.some((x) => x.values[i] === null) ? null : sum(old.map((x) => x.values[i])))) : undefined) : ''}
 ${list.length && !see.country ? `<h2>${t('countries')}</h2><ul class="bars">${list.slice(0, 10).map((x) => bar(place(x.country), x.value)).join('')}${rest ? bar(t('other'), rest) : ''}</ul>` : ''}${see.country ? '' : firsts()}` };
   },

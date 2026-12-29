@@ -4,6 +4,9 @@ import type { speaker } from './text.ts';
 export interface ChartInput { series: Series[]; names: string[]; before?: (number | null)[]; marks: { day: string; label: string; key: string }[]; say: ReturnType<typeof speaker> }
 
 /** Stacked bars per day. A day a store has not given yet stays empty and the tip says so: it is never drawn as zero. */
+/** A store keeps its colour, whatever else is on the chart. */
+export const inkOf = (store: string): string => ({ 'app-store': 'a', 'google-play': 'b' })[store] ?? 'grey';
+
 export function draw(box: HTMLElement, o: ChartInput): void {
   const { say: { t, num, date } } = o, svg = box.querySelector('svg')!, tip = box.querySelector<HTMLElement>('.tip')!, span = o.series[0].days, n = span.length;
   const W = svg.clientWidth, H = svg.clientHeight, L = 48, B = 48, T = 12, esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -19,7 +22,7 @@ export function draw(box: HTMLElement, o: ChartInput): void {
     o.series.forEach((s, k) => {
       const v = s.values[i]; if (!v) return;
       const y0 = Y(a) - (k && Y(a) - Y(a + v) > 3 ? 1.5 : 0), y1 = Y(a + v), last = o.series.slice(k + 1).every((z) => !z.values[i]), r = last ? Math.min(3, bw / 2, y0 - y1) : 0; a += v;
-      h += `<path d="M${X(i) - bw / 2} ${y0}V${y1 + r}q0-${r} ${r}-${r}h${Math.max(0, bw - 2 * r)}q${r} 0 ${r} ${r}V${y0}z" fill="var(--${'ab'[k] ?? 'grey'})"${part ? ' opacity=".4"' : ''}/>`;
+      h += `<path d="M${X(i) - bw / 2} ${y0}V${y1 + r}q0-${r} ${r}-${r}h${Math.max(0, bw - 2 * r)}q${r} 0 ${r} ${r}V${y0}z" fill="var(--${inkOf(s.store)})"${part ? ' opacity=".4"' : ''}/>`;
     });
   }
   if (o.before) { let pen = 'M'; h += `<path d="${o.before.map((v, i) => { if (v === null) { pen = 'M'; return ''; } const c = `${pen}${X(i).toFixed(1)} ${Y(v).toFixed(1)}`; pen = 'L'; return c; }).join('')}" fill="none" stroke="var(--grey)" stroke-width="2" stroke-linejoin="round"/>`; }
