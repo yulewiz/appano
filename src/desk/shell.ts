@@ -36,6 +36,7 @@ const desk: Desk = {
   forget: (source, c) => door('door_forget', { source, connector: c.id }),
   handOver: (list) => door('hand_over', { list: list.map((s) => [s.id, s.connector, s.fields]) }),
   handSend: () => door('hand_send', {}),
+  handShow: () => door('hand_show', {}),
   async handIn(code, file) {
     const got = await door<{ attempt: number; connector: string; fields: Record<string, string> }[]>('hand_in', { code, file });
     return got.flatMap((x) => { const connector = CONNECTORS.find((c) => c.id === x.connector); return connector ? [{ connector, fields: x.fields, ctx: context(connector, x.fields, { attempt: x.attempt }), keep: (source: number) => door<void>('door_keep', { attempt: x.attempt, source }) }] : []; });

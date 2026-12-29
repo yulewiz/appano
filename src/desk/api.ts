@@ -19,6 +19,8 @@ export interface Desk {
   handOver?(list: SourceRow[]): Promise<string>;
   /** Opens AirDrop with that file. */
   handSend?(): Promise<void>;
+  /** Shows that file in the Finder, for a phone AirDrop does not reach. */
+  handShow?(): Promise<void>;
   /** Opens such a file: every connection in it can be tried and kept like a typed one. */
   handIn?(code: string, file?: string): Promise<{ connector: Connector; fields: Record<string, string>; ctx: Context; keep(id: number): Promise<void> }[]>;
 }
@@ -49,6 +51,7 @@ export function api(desk: Desk, now = () => new Date()): Ask {
       return strong.length ? { strong } : { code: await desk.handOver(list) };
     },
     '/api/hand-send': async () => { await desk.handSend?.(); return {}; },
+    '/api/hand-show': async () => { await desk.handShow?.(); return {}; },
     '/api/hand-in': async (_, body) => {
       if (!desk.handIn) throw new ConnectorError('missing', 'There is no file from another device');
       let kept = 0; let last: unknown = null;

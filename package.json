@@ -17,6 +17,7 @@
     "add": "node tools/add.ts",
     "build": "node tools/build.ts",
     "app": "tauri dev",
+    "tauri": "tauri",
     "bundle": ". tools/paths.sh && CI=true tauri build --bundles app",
     "test:native": "cargo test --manifest-path src-tauri/Cargo.toml"
   },

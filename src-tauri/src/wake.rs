@@ -1,6 +1,6 @@
 //! While Appano is closed the phone wakes it now and then, for half a minute at most. It then asks the stores (alone.rs)
 //! and says what is new. When that happens is up to iOS: nothing here can promise a time.
-use crate::{alone, door::{Door, Who}, store::Store};
+use crate::{alone, look::Look};
 use block2::RcBlock;
 use objc2::{AllocAnyThread, MainThreadMarker, rc::Retained};
 use objc2_background_tasks::{BGAppRefreshTaskRequest, BGTask, BGTaskScheduler};
@@ -15,7 +15,6 @@ use tauri::AppHandle;
 const NAME: &str = "app.appano.look";
 /// Asking earlier than this has no use: the stores are read once an hour.
 const REST: f64 = 3600.0;
-const SCRIPT: &str = include_str!("../alone.js");
 static STOP: AtomicBool = AtomicBool::new(false);
 
 fn folder() -> Option<PathBuf> {
@@ -71,22 +70,12 @@ fn woken(task: Retained<BGTask>) {
 /// Asks the stores, says what is new, remembers that it was here.
 fn look() -> Result<usize, String> {
     let dir = folder().ok_or("no home")?;
-    let (store, door) = (Store::open(&dir.join("appano.db"))?, Door::new());
-    let list = |v: &Value| v.as_array().cloned().unwrap_or_default();
-    let no = |t: crate::door::Trouble| json!(t);
-    let answer = move |cmd: &str, a: Value| match cmd {
-        "db_all" => store.all(&list(&a["line"])).map(|x| json!(x)).map_err(|e| json!(e)),
-        "db_batch" => store.batch(&list(&a["list"]).iter().map(list).collect::<Vec<_>>()).map(|_| Value::Null).map_err(|e| json!(e)),
-        _ if STOP.load(SeqCst) => Err(json!("the time is up")),
-        "door_open" => door.saved(a["source"].as_i64().unwrap_or_default(), a["connector"].as_str().unwrap_or_default(), serde_json::from_value(a["fields"].clone()).unwrap_or_default()).map(|_| Value::Null).map_err(no),
-        "door_get" => door.get(Who::Saved(a["source"].as_i64().unwrap_or_default()), a["url"].as_str().unwrap_or_default()).map(|r| json!(r)).map_err(no),
-        _ => Err(json!("not here")),
-    };
-    let lang = NSLocale::preferredLanguages().firstObject().map(|l| l.to_string()).unwrap_or_default().chars().take(2).filter(char::is_ascii_lowercase).collect::<String>();
-    let new = alone::run(SCRIPT, &format!("check('{lang}')"), Box::new(answer))?;
+    let look = Look::open(&dir.join("appano.db"))?;
+    let lang = NSLocale::preferredLanguages().firstObject().map(|l| l.to_string()).unwrap_or_default();
+    let new = alone::run(&crate::look::check(&lang), Box::new(move |cmd, a| look.answer(cmd, a, &STOP)))?;
     // Late means the phone has moved on. What is new then waits on the first page.
     if STOP.load(SeqCst) { return Err("the time was up".into()); }
-    let new = list(&new);
+    let new = new.as_array().cloned().unwrap_or_default();
     for x in &new { say(x["title"].as_str().unwrap_or_default(), x["body"].as_str().unwrap_or_default(), 0.0); }
     let at = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or_default();
     std::fs::write(dir.join("look.json"), json!({ "at": at, "new": new.len() }).to_string()).map_err(|e| e.to_string())?;

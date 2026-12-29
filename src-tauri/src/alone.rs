@@ -21,10 +21,6 @@ unsafe extern "C" {
     fn JSValueToStringCopy(ctx: Ref, value: Ref, trouble: *mut Ref) -> Ref;
 }
 
-/// What the script is given instead of the window's bridge. Every answer is there at once, so the promises are done when
-/// the script comes back.
-const BEFORE: &str = "globalThis.__TAURI__ = { core: { invoke: (cmd, args) => new Promise((yes, no) => { const r = JSON.parse(native(cmd, JSON.stringify(args ?? {}))); 'yes' in r ? yes(r.yes) : no(r.no); }) }, event: { listen: async () => undefined } };";
-
 pub type Answer = Box<dyn FnMut(&str, Value) -> Result<Value, Value>>;
 struct Now {
     answer: Answer,
@@ -67,16 +63,16 @@ extern "C" fn native(ctx: Ref, _f: Ref, _this: Ref, n: usize, args: *const Ref, 
     unsafe { JSValueMakeString(ctx, Text::new(&out.to_string()).0) }
 }
 
-/// Runs `script`, then the promise `call` gives, and hands back what came out of it. Blocks: give it a thread of its own.
-pub fn run(script: &str, call: &str, answer: Answer) -> Result<Value, String> {
+/// Runs a script made by `whole` and hands back what came out of it. Blocks: give it a thread of its own.
+pub fn run(whole: &str, answer: Answer) -> Result<Value, String> {
     NOW.set(Some(Now { answer, end: None }));
-    let whole = format!("{BEFORE}\n{script}\n{call}.then((x) => native('end', JSON.stringify(x ?? null)), (e) => native('failed', JSON.stringify(String(e?.stack ? `${{e}} ${{e.stack}}` : e))));");
+    // Every answer is there at once, so the promises are done when the script comes back.
     let said = unsafe {
         let ctx = JSGlobalContextCreate(null());
         let name = Text::new("native");
         JSObjectSetProperty(ctx, JSContextGetGlobalObject(ctx), name.0, JSObjectMakeFunctionWithCallback(ctx, name.0, native), 0, null_mut());
         let mut trouble = null_mut();
-        JSEvaluateScript(ctx, Text::new(&whole).0, null_mut(), null_mut(), 1, &mut trouble);
+        JSEvaluateScript(ctx, Text::new(whole).0, null_mut(), null_mut(), 1, &mut trouble);
         let said = (!trouble.is_null()).then(|| Text::of(ctx, trouble));
         JSGlobalContextRelease(ctx);
         said
@@ -88,16 +84,16 @@ pub fn run(script: &str, call: &str, answer: Answer) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::store::Store;
+    use crate::{look::whole, store::Store};
 
     #[test]
     fn promises_answers_and_trouble() {
         let answer = || -> Answer { Box::new(|cmd, a| if cmd == "add" { Ok(json!(a["x"].as_i64().unwrap_or(0) + 1)) } else { Err(json!({ "trouble": "network", "message": "ğ" })) }) };
         let script = "const go = async (n) => { let x = 0; for (let i = 0; i < n; i++) x = await __TAURI__.core.invoke('add', { x }); try { await __TAURI__.core.invoke('no'); } catch (e) { return { x, e }; } };";
-        assert_eq!(run(script, "go(500)", answer()).unwrap(), json!({ "x": 500, "e": { "trouble": "network", "message": "ğ" } }));
-        assert!(run(script, "nothing()", answer()).unwrap_err().contains("nothing"));
-        assert!(run(script, "go(1).then(() => { throw new Error('so') })", answer()).unwrap_err().contains("so"));
-        assert!(run(script, "new Promise(() => {})", answer()).is_err(), "never comes to an end");
+        assert_eq!(run(&whole(script, "go(500)"), answer()).unwrap(), json!({ "x": 500, "e": { "trouble": "network", "message": "ğ" } }));
+        assert!(run(&whole(script, "nothing()"), answer()).unwrap_err().contains("nothing"));
+        assert!(run(&whole(script, "go(1).then(() => { throw new Error('so') })"), answer()).unwrap_err().contains("so"));
+        assert!(run(&whole(script, "new Promise(() => {})"), answer()).is_err(), "never comes to an end");
     }
 
     /// The real script with the real database code. `npm run build` writes it.
@@ -107,7 +103,7 @@ mod tests {
         let store = std::sync::Arc::new(Store::memory().unwrap());
         let look = |stars: Option<u8>| {
             let s = store.clone();
-            run(&script, "check('tr')", Box::new(move |cmd, a| {
+            run(&whole(&script, "check('tr')"), Box::new(move |cmd, a| {
                 let list = |v: &Value| v.as_array().cloned().unwrap_or_default();
                 match cmd {
                     "db_all" => s.all(&list(&a["line"])).map(|x| json!(x)).map_err(|e| json!(e)),

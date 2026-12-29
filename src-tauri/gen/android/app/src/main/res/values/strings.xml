@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name" translatable="false">Appano</string>
+    <string name="news">Reviews and versions</string>
+</resources>

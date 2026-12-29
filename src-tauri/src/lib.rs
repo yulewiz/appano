@@ -3,7 +3,11 @@
 #[cfg(any(target_os = "ios", all(test, target_os = "macos")))]
 mod alone;
 mod door;
+#[cfg(target_os = "android")]
+mod droid;
 mod hand;
+#[cfg(any(mobile, test))]
+mod look;
 #[cfg(all(feature = "peek", target_os = "macos"))]
 mod peek;
 mod sign;
@@ -105,6 +109,17 @@ fn hand_send(app: AppHandle) -> Result<(), Trouble> {
     let _ = app.run_on_main_thread(move || airdrop(&path));
     Ok(())
 }
+/// The same file in the Finder, for a phone AirDrop does not know.
+#[cfg(target_os = "macos")]
+#[tauri::command]
+fn hand_show(app: AppHandle) -> Result<(), Trouble> {
+    let gone = || Trouble { trouble: "missing", message: "The file is gone, start again".into() };
+    let path = hand_file(&app).filter(|p| p.exists()).ok_or_else(gone)?;
+    app.opener().reveal_item_in_dir(path).map_err(|_| gone())
+}
+#[cfg(not(target_os = "macos"))]
+#[tauri::command]
+fn hand_show() {}
 #[cfg(not(target_os = "macos"))]
 #[tauri::command]
 fn hand_over() -> Result<String, Trouble> {
@@ -205,7 +220,9 @@ async fn ring(app: AppHandle, how: String) -> Option<Value> {
         if how == "settings" { let _ = app.opener().open_url("app-settings:", None::<&str>); }
         return tauri::async_runtime::spawn_blocking(move || wake::bell(&app, &how)).await.ok();
     }
-    #[cfg(not(target_os = "ios"))]
+    #[cfg(target_os = "android")]
+    return tauri::async_runtime::spawn_blocking(move || droid::bell(&how)).await.ok();
+    #[cfg(not(mobile))]
     None
 }
 
@@ -262,7 +279,7 @@ pub fn run() {
     let app = app.plugin(tauri_plugin_notification::init());
     let app = app
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![db_all, db_batch, door_try, door_keep, door_open, door_forget, door_get, open_page, platform, notify, ring, menus, hand_over, hand_send, hand_waiting, hand_in])
+        .invoke_handler(tauri::generate_handler![db_all, db_batch, door_try, door_keep, door_open, door_forget, door_get, open_page, platform, notify, ring, menus, hand_over, hand_send, hand_show, hand_waiting, hand_in])
         .setup(|app| {
             app.manage(Stores { own: Store::open(&data_file(app.handle())?)?, demo: Store::memory()? });
             app.manage(Arc::new(Door::new()));

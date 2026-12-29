@@ -171,6 +171,12 @@ ${data.products.some((p) => p.store === 'google-play') ? `<p class="note" style=
   },
 };
 
+/** Android draws the page under its bars and only knows here how high they are (MainActivity.kt). `dark`: what is under the clock. */
+interface Edges { sizes(): string; dark(yes: boolean): void }
+const edges = (globalThis as { appanoEdges?: Edges }).appanoEdges;
+function fitEdges(): void { if (!edges) return; const [top, low] = edges.sizes().split(' '); document.documentElement.style.setProperty('--top', `${top}px`); document.documentElement.style.setProperty('--low', `${low}px`); }
+addEventListener('appano-edges', fitEdges); fitEdges();
+
 function render(): void {
   charts = [];
   if (see.app !== null && !data.apps.some((a) => a.id === see.app)) see.app = null;
@@ -182,6 +188,7 @@ function render(): void {
   el('main').innerHTML = `<div><div class="head"><div class="sign">${icon(ICON[page], 30)}</div><h1>${data.sources.length ? t(page) : t('firstTitle')}</h1>${tools ?? ''}</div>
 <div class="fresh">${data.sources.length ? `<span>${f.oldest ? t('fresh', { t: say.ago(f.oldest, data.now) }) : t('never')}</span><button id="refresh" ${busy ? 'disabled' : ''}>${t(busy ? 'refreshing' : 'refresh')}</button>${f.broken.length && page !== 'connections' ? `<button class="bad" data-page="connections">${t('broken', { n: f.broken.length })}</button>` : ''}` : `<span>${t('firstNote')}</span>`}</div>${page === 'today' ? bellAsk() : ''}${data.demo ? `<div class="made"><span>${t('demoNote')}</span><button class="btn" data-demo="off">${t('demoLeave')}</button></div>` : ''}${body}</div>`;
   for (const c of charts) draw(el(c.id), c.input);
+  edges?.dark(matchMedia('(prefers-color-scheme: dark)').matches || el('rail').offsetHeight > 0);
 }
 
 const phone = (): boolean => platform === 'ios' || platform === 'android';
@@ -196,7 +203,7 @@ const bellAsk = (): string => (bell?.state === 'ask' && data.sources.length && !
 function bellPart(): string {
   if (!bell || !data.sources.length) return '';
   const [note, button] = bell.state === 'ask' ? [t('bellNote'), `<button class="btn" data-bell="ask">${t('bellYes')}</button>`] : bell.state === 'off' ? [t('bellOff'), `<button class="btn soft" data-bell="settings">${t('bellSettings')}</button>`]
-    : bell.may ? [`${t('bellOn')} ${bell.at ? t('bellAt', { t: say.ago(new Date(bell.at).toISOString(), new Date().toISOString()) }) : t('bellNever')}`, ''] : [t('bellMay'), `<button class="btn soft" data-bell="settings">${t('bellSettings')}</button>`];
+    : bell.may ? [`${t('bellOn')} ${bell.at ? t('bellAt', { t: say.ago(new Date(bell.at).toISOString(), new Date().toISOString()) }) : t('bellNever')}`, ''] : [t(platform === 'android' ? 'bellMayDroid' : 'bellMay'), `<button class="btn soft" data-bell="settings">${t('bellSettings')}</button>`];
   return `<h2>${t('bellTitle')}</h2><ul class="links bells"><li><p class="note">${note}</p>${button}</li></ul>`;
 }
 
@@ -251,14 +258,16 @@ async function send(anyway = false): Promise<void> {
   const title = `<h2 id="dialog-title">${t('handOver')}</h2>`, line = (go: string, close: string, first = true) => { const b = [`<button class="btn${first ? '' : ' soft'}" type="button" data-go>${go}</button>`, `<button class="btn${first ? ' soft' : ''}" type="button" data-close>${close}</button>`]; return `<div class="line">${(first ? b : b.reverse()).join('')}</div>`; };
   d.className = ''; if (d.open) d.close();
   if (!got.code) d.innerHTML = `${title}<p>${t('handStrong', { s: esc(got.strong!.join(', ')) })}</p><p class="note">${t('handStrongHow')}</p>${line(t('handAnyway'), t('cancel'), false)}`;
-  else d.innerHTML = `${title}<p>${t('handOverHow')}</p><div class="code" aria-label="${esc([...got.code].join(' '))}">${esc(got.code)}</div><p class="note">${t('handOverNote')}</p><p class="bad" role="alert"></p>${line(t('handSend'), t('close'))}`;
-  d.querySelector<HTMLButtonElement>('[data-go]')!.onclick = async () => { if (!got.code) return send(true); try { await ask('/api/hand-send', {}); } catch (e) { d.querySelector('.bad')!.textContent = why(e); } };
+  else d.innerHTML = `${title}<p>${t('handOverHow')}</p><div class="code" aria-label="${esc([...got.code].join(' '))}">${esc(got.code)}</div><p class="note">${t('handOverNote')} ${t('handDroid')} <button type="button" class="text" data-show>${t('handShow')}</button></p><p class="bad" role="alert"></p>${line(t('handSend'), t('close'))}`;
+  const go = async (path: string): Promise<void> => { try { await ask(path, {}); } catch (e) { d.querySelector('.bad')!.textContent = why(e); } };
+  d.querySelector<HTMLButtonElement>('[data-go]')!.onclick = () => void (got.code ? go('/api/hand-send') : send(true));
+  const show = d.querySelector<HTMLButtonElement>('[data-show]'); if (show) show.onclick = () => void go('/api/hand-show');
   d.showModal();
 }
 /** On the phone. `here`: the system already gave us the file. */
 function receive(here: boolean): void {
   const d = el<HTMLDialogElement>('dialog'); if (d.open) d.close();
-  d.className = ''; d.innerHTML = `<h2 id="dialog-title">${t('handIn')}</h2><p>${t(here ? 'handInHere' : 'handInHow')}</p><form>${here ? '' : `<label for="f-file">${t('handFile')}</label><input id="f-file" type="file" required>`}<label for="f-code">${t('handCode')}</label><input id="f-code" class="codein" type="text" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="40" placeholder="ABCD-EFGH-JKLM" required><p class="bad" role="alert"></p><div class="line"><button class="btn">${t('handGo')}</button><button class="btn soft" type="button" data-close>${t('cancel')}</button></div></form>`;
+  d.className = ''; d.innerHTML = `<h2 id="dialog-title">${t('handIn')}</h2><p>${t(here ? 'handInHere' : platform === 'android' ? 'handInDroid' : 'handInHow')}</p><form>${here ? '' : `<label for="f-file">${t('handFile')}</label><input id="f-file" type="file" required>`}<label for="f-code">${t('handCode')}</label><input id="f-code" class="codein" type="text" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="40" placeholder="ABCD-EFGH-JKLM" required><p class="bad" role="alert"></p><div class="line"><button class="btn">${t('handGo')}</button><button class="btn soft" type="button" data-close>${t('cancel')}</button></div></form>`;
   const form = d.querySelector('form')!, go = form.querySelector<HTMLButtonElement>('.btn')!, bad = form.querySelector('.bad')!;
   const code = el<HTMLInputElement>('f-code');
   code.oninput = (e) => { const x = codeTyped(code.value, code.selectionStart ?? code.value.length, /^delete/.test((e as InputEvent).inputType ?? '')); code.value = x.value; code.setSelectionRange(x.caret, x.caret); };

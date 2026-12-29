@@ -1,5 +1,6 @@
 //! Where the secrets live: the system's own keychain. On a phone they never leave it: no backup and no other device can read
 //! them, and they can be read after the first unlock, so a check in the background is possible later.
+#[cfg(not(target_os = "android"))]
 const SERVICE: &str = "Appano";
 
 fn name(source: i64, field: &str) -> String {
@@ -25,7 +26,22 @@ mod kept {
     }
 }
 
-#[cfg(not(target_os = "ios"))]
+#[cfg(target_os = "android")]
+mod kept {
+    use super::*;
+    use crate::droid;
+    pub fn put(source: i64, field: &str, value: &str) -> Option<()> {
+        droid::put(&name(source, field), value)
+    }
+    pub fn get(source: i64, field: &str) -> Option<String> {
+        droid::get(&name(source, field))
+    }
+    pub fn drop(source: i64, field: &str) {
+        droid::drop(&name(source, field));
+    }
+}
+
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod kept {
     use super::*;
     fn entry(source: i64, field: &str) -> Option<keyring::Entry> {
