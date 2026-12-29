@@ -1,0 +1,31 @@
+# Builds the program for both kinds of Mac. It comes out unsigned: tools/mac-release.sh signs it on the computer that has the key.
+name: Mac
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  app:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+      - run: npx tauri build --bundles app --target universal-apple-darwin
+      - run: lipo -archs src-tauri/target/universal-apple-darwin/release/bundle/macos/Appano.app/Contents/MacOS/*
+      - run: ditto -c -k --keepParent src-tauri/target/universal-apple-darwin/release/bundle/macos/Appano.app Appano.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac
+          path: Appano.zip
