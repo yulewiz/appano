@@ -277,4 +277,5 @@ if ('__TAURI__' in globalThis) {
 /** Tells the desk that the user is looking, so it knows what "since the last look" means. */
 async function visit(): Promise<void> { const { from } = await ask('/api/look', {}); if (data && from !== data.from) await load(); }
 addEventListener('focus', () => void visit());
-route(); await visit(); await load(); void refresh(false);
+// Started in the background is not a look: the focus event says when the user comes.
+route(); if (document.hasFocus()) await visit(); await load(); void refresh(false);
