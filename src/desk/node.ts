@@ -1,23 +1,25 @@
-// The desk side on Node: the database file, the secrets, and the list of live sources. The desktop shell will replace
-// this folder; everything in src/core and src/window stays.
+// The desk on Node, for the local server, the tools and the tests. The desktop app has its own (shell.ts and src-tauri).
 import { execFile } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { CONNECTORS } from '../connectors/index.ts';
-import { listSources, migrate, type Db } from '../core/db.ts';
-import type { Live } from '../core/sync.ts';
+import { migrate, type Db } from '../core/db.ts';
 import { context } from '../host/context.ts';
 import { signer } from '../host/sign.ts';
+import type { Desk } from './api.ts';
 
 export const dataFile = (): string => process.env.APPANO_DB ?? join(homedir(), 'Library', 'Application Support', 'Appano', 'appano.db');
 
 export async function openDb(file: string): Promise<Db> {
   if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
   const d = new DatabaseSync(file);
-  const db: Db = { async run(sql, ...v) { d.prepare(sql).run(...v); }, async all<T>(sql: string, ...v: (string | number | null)[]) { return d.prepare(sql).all(...v) as T[]; } };
-  await db.run('PRAGMA journal_mode = WAL');
+  d.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000');
+  const db: Db = {
+    async run(sql, ...v) { d.prepare(sql).run(...v); },
+    async all<T>(sql: string, ...v: (string | number | null)[]) { return d.prepare(sql).all(...v) as T[]; },
+    async batch(list) { d.exec('BEGIN IMMEDIATE'); try { for (const [sql, ...v] of list) d.prepare(sql).run(...v); d.exec('COMMIT'); } catch (e) { d.exec('ROLLBACK'); throw e; } },
+  };
   await migrate(db);
   return db;
 }
@@ -40,14 +42,15 @@ export const memory = (): Vault => { const m = new Map<string, string>(); return
 /** A stored field that starts with @ is a path: the file stays where it is and is read when needed. */
 export const fromFile = (path: string): string => readFileSync(path.slice(1).replace(/^~/, homedir()), 'utf8');
 
-export async function live(db: Db, vault: Vault): Promise<Live[]> {
-  const out: Live[] = [];
-  for (const s of await listSources(db)) {
-    const connector = CONNECTORS.find((c) => c.id === s.connector);
-    if (!connector) continue;
+export const nodeDesk = (db: Db, vault: Vault): Desk => ({
+  db,
+  async saved(s, connector) {
     const values: Record<string, string> = { ...s.fields };
     for (const f of connector.fields) if (f.secret) values[f.key] = values[f.key]?.startsWith('@') ? fromFile(values[f.key]) : await vault.get(`${s.id}.${f.key}`).catch(() => '');
-    out.push({ id: s.id, connector, ctx: context({ connector, values, sign: signer() }) });
-  }
-  return out;
-}
+    return context({ connector, values, sign: signer() });
+  },
+  async attempt(connector, values) {
+    return { ctx: context({ connector, values, sign: signer() }), async keep(id) { for (const f of connector.fields) if (f.secret) await vault.put(`${id}.${f.key}`, values[f.key]); } };
+  },
+  async forget(id, connector) { for (const f of connector.fields) if (f.secret) await vault.drop(`${id}.${f.key}`); },
+});

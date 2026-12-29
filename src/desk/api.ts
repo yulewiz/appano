@@ -1,0 +1,86 @@
+// What the window may ask for. The same questions work in the desktop app and over the local server: only the desk below
+// them differs. Web standards only.
+import { CONNECTORS } from '../connectors/index.ts';
+import { addSource, listProducts, listSources, listSyncs, removeSource, type Db, type SourceRow } from '../core/db.ts';
+import { sync, type Live } from '../core/sync.ts';
+import { ConnectorError, type Connector, type Context } from '../core/types.ts';
+import type { Board } from '../core/views.ts';
+
+/** The database, and the only way to a store. Secrets go in through `attempt` and never come back out. */
+export interface Desk {
+  db: Db;
+  saved(s: SourceRow, c: Connector): Promise<Context>;
+  /** A connection that is being tried. `keep` puts its secrets in the keychain. */
+  attempt(c: Connector, values: Record<string, string>): Promise<{ ctx: Context; keep(id: number): Promise<void> }>;
+  forget(id: number, c: Connector): Promise<void>;
+}
+export type Ask = (path: string, body?: any) => Promise<any>;
+
+export function api(desk: Desk, now = () => new Date()): Ask {
+  // One change at a time: two loops at once would ask the stores twice.
+  let last: Promise<unknown> = Promise.resolve();
+  const turn = <T>(f: () => Promise<T>): Promise<T> => { const mine = last.then(f); last = mine.catch(() => undefined); return mine; };
+  const kind = (id: unknown): Connector => { const c = CONNECTORS.find((x) => x.id === id); if (!c) throw new ConnectorError('missing', 'Unknown connector'); return c; };
+  const all: Record<string, Ask> = {
+    '/api/board': async () => ({ ...(await board(desk.db, now())), sources: await shown(desk.db), kinds: CONNECTORS.map(({ id, name, fields, steps, capabilities }) => ({ id, name, fields, steps, capabilities })) }),
+    '/api/sync': (_, body) => turn(async () => sync(desk.db, await live(desk), now, body?.force === true)),
+    '/api/connect': async (_, body) => {
+      const c = kind(body.connector), values = await tried(c, body.values ?? {}), a = await desk.attempt(c, values);
+      await probe(c, a.ctx);
+      return turn(async () => {
+        const id = await addSource(desk.db, c.id, Object.fromEntries(c.fields.filter((f) => !f.secret && values[f.key]).map((f) => [f.key, values[f.key]])), now());
+        try { await a.keep(id); } catch (e) { await removeSource(desk.db, id); throw e; }
+        return { id };
+      });
+    },
+    '/api/disconnect': (_, body) => turn(async () => { const s = (await listSources(desk.db)).find((x) => x.id === Number(body.id)); if (s) { await desk.forget(s.id, kind(s.connector)); await removeSource(desk.db, s.id); } return {}; }),
+    '/api/fields': (_, body) => turn(async () => { await fill(desk.db, Number(body.id), body.values ?? {}); return {}; }),
+  };
+  return async (path, body) => { if (!Object.hasOwn(all, path)) throw new ConnectorError('missing', 'Unknown'); return all[path](path, body); };
+}
+
+/** Every saved connection with an open door. */
+export async function live(desk: Desk): Promise<Live[]> {
+  const out: Live[] = [];
+  for (const s of await listSources(desk.db)) { const connector = CONNECTORS.find((c) => c.id === s.connector); if (connector) out.push({ id: s.id, connector, ctx: await desk.saved(s, connector) }); }
+  return out;
+}
+
+export async function board(db: Db, now: Date): Promise<Board> {
+  const from = new Date(now.getTime() - 200 * 864e5).toISOString().slice(0, 10);
+  return {
+    now: now.toISOString(), apps: await db.all('SELECT id, name FROM apps ORDER BY id'), sources: (await listSources(db)).map(({ id, connector }) => ({ id, connector })), products: await listProducts(db),
+    releases: await db.all("SELECT 'release' type, store, product_id productId, platform, version, state, raw, created_at createdAt, rollout, seen_at seenAt FROM releases"),
+    steps: await db.all('SELECT store, product_id productId, platform, version, state, at FROM release_steps'),
+    reviews: (await db.all<any>('SELECT * FROM reviews')).map((r) => ({ type: 'review', store: r.store, productId: r.product_id, id: r.id, rating: r.rating, title: r.title, body: r.body, author: r.author, place: r.place, version: r.version, at: r.at, ...(r.reply ? { reply: { body: r.reply, at: r.reply_at } } : {}) })),
+    metrics: (await db.all<any>('SELECT * FROM metrics WHERE day >= ?', from)).map((m) => ({ type: 'metric', store: m.store, productId: m.product_id, day: m.day, name: m.name, value: m.value, dims: JSON.parse(m.dims), complete: !!m.complete })),
+    syncs: await listSyncs(db),
+  };
+}
+
+/** The window sees only the optional fields that are not secret: it needs them to let the user change them. */
+const shown = async (db: Db) => (await listSources(db)).map((s) => { const f = CONNECTORS.find((c) => c.id === s.connector)?.fields ?? []; return { id: s.id, connector: s.connector, fields: Object.fromEntries(f.filter((x) => x.optional && !x.secret && s.fields[x.key]).map((x) => [x.key, s.fields[x.key]])) }; });
+
+async function tried(c: Connector, given: Record<string, unknown>): Promise<Record<string, string>> {
+  const values = Object.fromEntries(c.fields.map((f) => [f.key, String(given[f.key] ?? '').trim()])), gap = c.fields.find((f) => !f.optional && !values[f.key]);
+  if (gap) throw new ConnectorError('missing', `${gap.label} is empty`);
+  // A typed secret is the secret itself. Only the command line may point to a file.
+  if (c.fields.some((f) => f.secret && values[f.key].startsWith('@'))) throw new ConnectorError('auth', 'This is not a key');
+  return values;
+}
+
+/** Tries the key first: a connection that does not work is never saved. */
+async function probe(c: Connector, ctx: Context): Promise<void> {
+  const products = await c.products(ctx);
+  if (!products.length) throw new ConnectorError('permission', 'This key does not see any app');
+  await c.read(ctx, c.capabilities[0], products[0], '2000-01-01');
+}
+
+/** Fills optional fields of a connection that already works, for example the vendor number. Secrets are not changed here. */
+async function fill(db: Db, id: number, given: Record<string, unknown>): Promise<void> {
+  const row = (await listSources(db)).find((s) => s.id === id), c = CONNECTORS.find((x) => x.id === row?.connector);
+  if (!row || !c) throw new ConnectorError('missing', 'Unknown connection');
+  const fields = { ...row.fields };
+  for (const f of c.fields) if (!f.secret && f.optional && typeof given[f.key] === 'string') { const v = (given[f.key] as string).trim(); if (v) fields[f.key] = v; else delete fields[f.key]; }
+  await db.batch([['UPDATE sources SET fields = ? WHERE id = ?', JSON.stringify(fields), id], ["UPDATE syncs SET next_at = '' WHERE trouble IS NOT NULL AND (store, product_id) IN (SELECT store, id FROM products WHERE source_id = ?)", id]]);
+}

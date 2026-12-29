@@ -4,8 +4,9 @@ import { CONNECTORS } from '../src/connectors/index.ts';
 import { parseInstalls } from '../src/connectors/googlePlay.ts';
 import type { Release } from '../src/core/types.ts';
 import { byVersion, countries, days, downloads, lines, onTheWay, tasks, type Board } from '../src/core/views.ts';
-import { memory, openDb } from '../src/desk/node.ts';
-import { connect, fill, serve } from '../src/desk/server.ts';
+import { memory, nodeDesk, openDb } from '../src/desk/node.ts';
+import { api } from '../src/desk/api.ts';
+import { serve } from '../src/desk/server.ts';
 import { addSource, listSources } from '../src/core/db.ts';
 import { CONNECTOR_TR, LANGS, speaker } from '../src/window/text.ts';
 
@@ -53,11 +54,13 @@ test('the local server answers only our own page', async () => {
   s.close();
 });
 test('a key that does not work is never saved, a secret never enters the database', async () => {
-  const db = await openDb(':memory:'), v = memory();
-  await assert.rejects(connect(db, v, 'app-store-connect', { privateKey: 'x', keyId: 'k', issuerId: 'i' }), /not a private key/);
-  await assert.rejects(connect(db, v, 'google-play', { serviceAccount: '{}' }), /Package name is empty/);
+  const db = await openDb(':memory:'), ask = api(nodeDesk(db, memory())), connect = (connector: string, values: object) => ask('/api/connect', { connector, values });
+  await assert.rejects(connect('app-store-connect', { privateKey: 'x', keyId: 'k', issuerId: 'i' }), /not a private key/);
+  await assert.rejects(connect('app-store-connect', { privateKey: '@/etc/hosts', keyId: 'k', issuerId: 'i' }), /not a key/);
+  await assert.rejects(connect('google-play', { serviceAccount: '{}' }), /Package name is empty/);
+  await assert.rejects(ask('/api/nothing'), /Unknown/); await assert.rejects(ask('toString'), /Unknown/);
   assert.equal((await listSources(db)).length, 0);
   const id = await addSource(db, 'app-store-connect', { keyId: 'k' }, new Date(NOW));
-  await fill(db, v, id, { vendorNumber: ' 123 ', privateKey: 'SECRET', keyId: 'other' });
+  await ask('/api/fields', { id, values: { vendorNumber: ' 123 ', privateKey: 'SECRET', keyId: 'other' } });
   assert.deepEqual((await listSources(db))[0].fields, { keyId: 'k', vendorNumber: '123' });
 });

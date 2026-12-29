@@ -1,9 +1,11 @@
 // Everything Appano knows lives in one SQLite file. This file is the only place that knows the tables. It talks to a
-// tiny async interface, so the same code runs on Node (src/desk) and later in the desktop shell.
+// tiny async interface, so the same code runs on Node and in the desktop app (src/desk).
 import type { Capability, Metric, Product, Release, Review, Row, Trouble } from './types.ts';
 
 export type Value = string | number | null;
-export interface Db { run(sql: string, ...v: Value[]): Promise<void>; all<T>(sql: string, ...v: Value[]): Promise<T[]> }
+export type Statement = [sql: string, ...v: Value[]];
+/** `batch` is all or nothing, and nothing else gets in between. */
+export interface Db { run(sql: string, ...v: Value[]): Promise<void>; all<T>(sql: string, ...v: Value[]): Promise<T[]>; batch(list: Statement[]): Promise<void> }
 
 /** One entry per version of the file. Never edit an old entry, add a new one. */
 const STEPS = [`
@@ -19,10 +21,7 @@ CREATE TABLE syncs(store TEXT, product_id TEXT, capability TEXT, tried_at TEXT N
 
 export async function migrate(db: Db): Promise<void> {
   const [{ user_version: v }] = await db.all<{ user_version: number }>('PRAGMA user_version');
-  for (let i = v; i < STEPS.length; i++) {
-    for (const s of STEPS[i].split(';')) if (s.trim()) await db.run(s);
-    await db.run(`PRAGMA user_version = ${i + 1}`);
-  }
+  for (let i = v; i < STEPS.length; i++) await db.batch([...STEPS[i].split(';').filter((s) => s.trim()).map((s): Statement => [s]), [`PRAGMA user_version = ${i + 1}`]]);
 }
 
 export interface AppRow { id: number; name: string }
@@ -46,12 +45,9 @@ export async function addSource(db: Db, connector: string, fields: Record<string
 }
 
 export async function removeSource(db: Db, id: number): Promise<void> {
-  for (const p of (await listProducts(db)).filter((x) => x.sourceId === id)) {
-    for (const t of ['releases', 'release_steps', 'reviews', 'metrics', 'syncs']) await db.run(`DELETE FROM ${t} WHERE store = ? AND product_id = ?`, p.store, p.id);
-    await db.run('DELETE FROM products WHERE store = ? AND id = ?', p.store, p.id);
-  }
-  await db.run('DELETE FROM sources WHERE id = ?', id);
-  await db.run('DELETE FROM apps WHERE id NOT IN (SELECT app_id FROM products)');
+  const own = (await listProducts(db)).filter((x) => x.sourceId === id), out: Statement[] = [];
+  for (const p of own) for (const t of ['releases', 'release_steps', 'reviews', 'metrics', 'syncs']) out.push([`DELETE FROM ${t} WHERE store = ? AND product_id = ?`, p.store, p.id]);
+  await db.batch([...out, ['DELETE FROM products WHERE source_id = ?', id], ['DELETE FROM sources WHERE id = ?', id], ['DELETE FROM apps WHERE id NOT IN (SELECT app_id FROM products)']]);
 }
 
 /** The same app in two stores is one app on the board: same bundle or package name, otherwise a new one. The user can move it. */
@@ -76,31 +72,26 @@ export async function moveProduct(db: Db, store: string, id: string, appId: numb
   await db.run('DELETE FROM apps WHERE id NOT IN (SELECT app_id FROM products)');
 }
 
-/** Saves what a connector brought. Versions a store no longer lists stay: they are history. */
+/** Saves what a connector brought, all of it or nothing. Versions a store no longer lists stay: they are history. */
 export async function saveRows(db: Db, rows: Row[], now: Date): Promise<void> {
-  const at = now.toISOString();
-  await db.run('BEGIN');
-  try {
-    for (const r of rows) {
-      if (r.type === 'release') await saveRelease(db, r, at);
-      else if (r.type === 'review') await saveReview(db, r, at);
-      else await saveMetric(db, r);
-    }
-    await db.run('COMMIT');
-  } catch (e) { await db.run('ROLLBACK'); throw e; }
+  if (!rows.length) return;
+  const at = now.toISOString(), id = (...x: string[]) => x.join('\n'), out: Statement[] = [], state = new Map<string, string>();
+  if (rows.some((r) => r.type === 'release')) for (const r of await db.all<any>('SELECT store, product_id, platform, version, state FROM releases')) state.set(id(r.store, r.product_id, r.platform, r.version), r.state);
+  for (const r of rows) {
+    if (r.type !== 'release') { out.push(r.type === 'review' ? review(r, at) : metric(r)); continue; }
+    const key = [r.store, r.productId, r.platform, r.version], old = state.get(id(...key));
+    out.push([`INSERT INTO releases(store, product_id, platform, version, state, raw, created_at, rollout, seen_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT DO UPDATE SET state = excluded.state, raw = excluded.raw, created_at = coalesce(excluded.created_at, created_at), rollout = excluded.rollout`, ...key, r.state, r.raw, r.createdAt ?? null, r.rollout ?? null, at]);
+    // Only a change we saw ourselves has a time. The state on the first visit may be months old.
+    if (old && old !== r.state) out.push(['INSERT INTO release_steps VALUES(?, ?, ?, ?, ?, ?)', ...key, r.state, at]);
+    state.set(id(...key), r.state);
+  }
+  await db.batch(out);
 }
 
-async function saveRelease(db: Db, r: Release, at: string): Promise<void> {
-  const key = [r.store, r.productId, r.platform, r.version], [old] = await db.all<{ state: string }>('SELECT state FROM releases WHERE store = ? AND product_id = ? AND platform = ? AND version = ?', ...key);
-  await db.run(`INSERT INTO releases(store, product_id, platform, version, state, raw, created_at, rollout, seen_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT DO UPDATE SET state = excluded.state, raw = excluded.raw, created_at = coalesce(excluded.created_at, created_at), rollout = excluded.rollout`, ...key, r.state, r.raw, r.createdAt ?? null, r.rollout ?? null, at);
-  // Only a change we saw ourselves has a time. The state on the first visit may be months old.
-  if (old && old.state !== r.state) await db.run('INSERT INTO release_steps VALUES(?, ?, ?, ?, ?, ?)', ...key, r.state, at);
-}
-
-const saveReview = (db: Db, r: Review, at: string) => db.run(`INSERT INTO reviews(store, product_id, id, rating, title, body, author, place, version, at, reply, reply_at, seen_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+const review = (r: Review, at: string): Statement => [`INSERT INTO reviews(store, product_id, id, rating, title, body, author, place, version, at, reply, reply_at, seen_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   ON CONFLICT DO UPDATE SET rating = excluded.rating, title = excluded.title, body = excluded.body, author = coalesce(excluded.author, author), place = coalesce(excluded.place, place), version = coalesce(excluded.version, version), at = excluded.at, reply = excluded.reply, reply_at = excluded.reply_at`,
-  r.store, r.productId, r.id, r.rating, r.title ?? null, r.body, r.author ?? null, r.place ?? null, r.version ?? null, r.at, r.reply?.body ?? null, r.reply?.at ?? null, at);
+  r.store, r.productId, r.id, r.rating, r.title ?? null, r.body, r.author ?? null, r.place ?? null, r.version ?? null, r.at, r.reply?.body ?? null, r.reply?.at ?? null, at];
 
-const saveMetric = (db: Db, m: Metric) => db.run('INSERT INTO metrics VALUES(?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET value = excluded.value, complete = excluded.complete',
-  m.store, m.productId, m.day, m.name, JSON.stringify(Object.fromEntries(Object.entries(m.dims ?? {}).sort())), m.value, m.complete ? 1 : 0);
+const metric = (m: Metric): Statement => ['INSERT INTO metrics VALUES(?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET value = excluded.value, complete = excluded.complete',
+  m.store, m.productId, m.day, m.name, JSON.stringify(Object.fromEntries(Object.entries(m.dims ?? {}).sort())), m.value, m.complete ? 1 : 0];
