@@ -41,7 +41,7 @@ let ask: Ask = async (path, body) => {
 };
 /** What went wrong, in the user's language. */
 const why = (e: unknown): string => { if (!(e instanceof ConnectorError)) return t('error'); const x = conn(e.message); if (lang === 'en' || x !== e.message) return x; const w = trouble(e.trouble); return `${w[0].toLocaleUpperCase(lang)}${w.slice(1)}.`; };
-let notify: ((title: string, body: string) => void) | null = null, own: Ask | null = null, madeUp: (() => Promise<Ask>) | null = null;
+let notify: ((title: string, body: string) => void) | null = null, own: Ask | null = null, platform = '', madeUp: (() => Promise<Ask>) | null = null;
 /** Goes to the made up apps or back to the user's own. */
 async function demo(on: boolean): Promise<void> {
   if (!own || !madeUp) return;
@@ -164,7 +164,8 @@ ${data.products.some((p) => p.store === 'google-play') ? `<p class="note" style=
     const source = (s: Data['sources'][number]) => { const k = data.kinds.find((x) => x.id === s.connector), own = data.products.filter((p) => p.sourceId === s.id), gap = data.syncs.some((y) => y.trouble === 'missing' && own.some((p) => p.id === y.productId && p.store === y.store)); return `<li><div><b>${esc(k?.name ?? s.connector)}</b><p class="note">${own.map((p) => esc(p.name)).join(', ')}</p></div><div class="line" style="margin:0">${k?.fields.some((f) => f.optional) ? `<button class="btn${gap ? '' : ' soft'}" data-fill="${s.id}">${t(gap ? 'complete' : 'edit')}</button>` : ''}<button class="btn soft" data-drop="${s.id}">${t('disconnect')}</button></div><div class="can">${(k?.capabilities ?? []).map((c) => { const x = data.syncs.find((y) => y.capability === c && own.some((p) => p.id === y.productId && p.store === y.store)), name = t(`${c}_` as Key); return !x ? `<span class="off">${name}</span>` : x.trouble === 'missing' ? `<span class="off">${name}, ${t('capMissing')}</span>` : x.trouble ? `<span class="bad">${name}: ${trouble(x.trouble)}</span>` : `<span>${name}, ${say.ago(x.okAt!, data.now)}</span>`; }).join('')}</div>${s.connector === 'google-play' && data.syncs.some((y) => y.capability === 'installs' && y.trouble === 'permission' && own.some((p) => p.id === y.productId && p.store === y.store)) ? `<p class="note" style="grid-column:1/-1">${t('playRight')}</p>` : ''}</li>`; };
     if (data.demo) return { body: '' };
     const look = !data.sources.length && madeUp ? `<div class="line" style="margin:0 0 26px"><button class="btn soft" data-demo="on">${t('demoTry')}</button></div>` : '';
-    return { body: `${look}${data.sources.length ? `<h2>${t('connected')}</h2><ul class="links">${data.sources.map(source).join('')}</ul>` : ''}<h2>${t('connect')}</h2><ul class="links">${data.kinds.map((k) => `<li><div><b>${esc(k.name)}</b><p class="note">${t('needs', { l: k.fields.filter((f) => !f.optional).map((f) => conn(f.label)).join(', ') })}</p></div><button class="btn" data-connect="${k.id}">${t('connect')}</button><div class="can">${k.capabilities.map((c) => `<span class="off">${t(`${c}_` as Key)}</span>`).join('')}</div></li>`).join('')}</ul><p class="note" style="margin-top:18px">${t('readOnly')}</p>` };
+    const phone = platform === 'ios' || platform === 'android', hand = phone ? `<div class="line" style="margin:0 0 12px"><button class="btn" data-hand="in">${t('handIn')}</button></div>` : platform === 'macos' && data.sources.length ? `<div class="line" style="margin:0 0 26px"><button class="btn soft" data-hand="over">${t('handOver')}</button></div>` : '';
+    return { body: `${hand}${look}${data.sources.length ? `<h2>${t('connected')}</h2><ul class="links">${data.sources.map(source).join('')}</ul>` : ''}<h2>${t('connect')}</h2><ul class="links">${data.kinds.map((k) => `<li><div><b>${esc(k.name)}</b><p class="note">${t('needs', { l: k.fields.filter((f) => !f.optional).map((f) => conn(f.label)).join(', ') })}</p></div><button class="btn" data-connect="${k.id}">${t('connect')}</button><div class="can">${k.capabilities.map((c) => `<span class="off">${t(`${c}_` as Key)}</span>`).join('')}</div></li>`).join('')}</ul><p class="note" style="margin-top:18px">${t('readOnly')}</p>` };
   },
 };
 
@@ -228,6 +229,29 @@ function connect(k: Kind): void {
   };
   d.showModal();
 }
+/** On the Mac: the locked file goes out over AirDrop, the code is shown here. */
+async function send(): Promise<void> {
+  const d = el<HTMLDialogElement>('dialog'); let code: string;
+  try { code = (await ask('/api/hand-over', {})).code; } catch (e) { return toast(why(e)); }
+  d.className = ''; d.innerHTML = `<h2 id="dialog-title">${t('handOver')}</h2><p>${t('handOverHow')}</p><div class="code" aria-label="${esc([...code].join(' '))}">${esc(code)}</div><p class="note">${t('handOverNote')}</p><div class="line"><button class="btn" data-close>${t('close')}</button></div>`;
+  d.showModal();
+}
+/** On the phone. `here`: the system already gave us the file. */
+function receive(here: boolean): void {
+  const d = el<HTMLDialogElement>('dialog'); if (d.open) d.close();
+  d.className = ''; d.innerHTML = `<h2 id="dialog-title">${t('handIn')}</h2><p>${t(here ? 'handInHere' : 'handInHow')}</p><form>${here ? '' : `<label for="f-file">${t('handFile')}</label><input id="f-file" type="file" required>`}<label for="f-code">${t('handCode')}</label><input id="f-code" class="codein" type="text" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="20" placeholder="ABCD-EFGH-JKLM" required><p class="bad" role="alert"></p><div class="line"><button class="btn">${t('handGo')}</button><button class="btn soft" type="button" data-close>${t('cancel')}</button></div></form>`;
+  const form = d.querySelector('form')!, go = form.querySelector<HTMLButtonElement>('.btn')!, bad = form.querySelector('.bad')!;
+  form.onsubmit = async (e) => {
+    e.preventDefault(); go.disabled = true; go.textContent = t('checking'); bad.textContent = '';
+    try {
+      const f = here ? undefined : el<HTMLInputElement>('f-file').files?.[0], file = f ? btoa(Array.from(new Uint8Array(await f.arrayBuffer()), (x) => String.fromCharCode(x)).join('')) : undefined;
+      const { kept } = await ask('/api/hand-in', { code: el<HTMLInputElement>('f-code').value, file }); d.close(); toast(t('handDone', { n: kept })); see.page = 'today'; location.hash = 'today'; await load(); void refresh(false);
+    } catch (x) { bad.textContent = why(x); }
+    go.disabled = false; go.textContent = t('handGo');
+  };
+  d.showModal();
+}
+
 /** Which version the open card is about, and whether its numbers are hidden. */
 let shownCard = '', hide = false;
 function showCard(key: string): void {
@@ -259,6 +283,7 @@ document.addEventListener('click', (e) => {
   const v = b.dataset;
   if (b.hasAttribute('data-close')) return el<HTMLDialogElement>('dialog').close();
   if (v.demo) { (b as HTMLButtonElement).disabled = true; return void demo(v.demo === 'on'); }
+  if (v.hand) return v.hand === 'in' ? receive(false) : void send();
   if (v.card) return showCard(v.card);
   if (v.connect) return connect(data.kinds.find((k) => k.id === v.connect)!);
   if (v.drop) return drop(Number(v.drop));
@@ -280,10 +305,10 @@ const route = () => { const h = location.hash.slice(1) as Page; if (h in PAGE) s
 addEventListener('hashchange', () => { route(); render(); el('main').scrollTop = 0; });
 addEventListener('resize', () => { for (const c of charts) draw(el(c.id), c.input); });
 if ('__TAURI__' in globalThis) {
-  const desk = await (await import('../desk/shell.ts')).start({ refresh: (force) => void refresh(force), words: Object.fromEntries(MENU.map((k) => [k, t(k)])) });
+  const desk = await (await import('../desk/shell.ts')).start({ refresh: (force) => void refresh(force), handed: () => void (async () => { if (data?.demo) await demo(false); receive(true); })(), words: Object.fromEntries(MENU.map((k) => [k, t(k)])) });
   document.documentElement.classList.add('shell', desk.platform);
   const safe = (f: Ask): Ask => (path, body) => f(path, body).catch((e) => { console.error(e); throw e instanceof ConnectorError ? e : new Error(t('error')); });
-  ask = own = safe(desk.ask); madeUp = async () => safe(await desk.demo()); notify = desk.notify;
+  platform = desk.platform; ask = own = safe(desk.ask); madeUp = async () => safe(await desk.demo()); notify = desk.notify;
 } else setInterval(() => void refresh(false), 5 * 60_000);
 /** Tells the desk that the user is looking, so it knows what "since the last look" means. */
 async function visit(): Promise<void> { const { from } = await ask('/api/look', {}); if (data && from !== data.from) await load(); }

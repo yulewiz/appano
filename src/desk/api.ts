@@ -15,6 +15,10 @@ export interface Desk {
   /** A connection that is being tried. `keep` puts its secrets in the keychain. */
   attempt(c: Connector, values: Record<string, string>): Promise<{ ctx: Context; keep(id: number): Promise<void> }>;
   forget(id: number, c: Connector): Promise<void>;
+  /** Locks every connection into a file for the phone and gives back its code. Only on a Mac. */
+  handOver?(list: SourceRow[]): Promise<string>;
+  /** Opens such a file: every connection in it can be tried and kept like a typed one. */
+  handIn?(code: string, file?: string): Promise<{ connector: Connector; fields: Record<string, string>; ctx: Context; keep(id: number): Promise<void> }[]>;
 }
 export type Ask = (path: string, body?: any) => Promise<any>;
 
@@ -36,6 +40,25 @@ export function api(desk: Desk, now = () => new Date()): Ask {
         return { id };
       });
     },
+    '/api/hand-over': async () => { if (!desk.handOver) throw new ConnectorError('missing', 'Only a Mac can send it'); return { code: await desk.handOver(await listSources(desk.db)) }; },
+    '/api/hand-in': async (_, body) => {
+      if (!desk.handIn) throw new ConnectorError('missing', 'There is no file from another device');
+      let kept = 0; let last: unknown = null;
+      for (const x of await desk.handIn(String(body.code ?? ''), typeof body.file === 'string' ? body.file : undefined)) {
+        try {
+          await probe(x.connector, x.ctx);
+          await turn(async () => {
+            // The same connection again only renews its key.
+            const twin = (await listSources(desk.db)).find((s) => s.connector === x.connector.id && JSON.stringify(sorted(s.fields)) === JSON.stringify(sorted(x.fields)));
+            const id = twin?.id ?? await addSource(desk.db, x.connector.id, x.fields, now());
+            try { await x.keep(id); } catch (e) { if (!twin) await removeSource(desk.db, id); throw e; }
+          });
+          kept++;
+        } catch (e) { last = e; }
+      }
+      if (!kept && last) throw last;
+      return { kept };
+    },
     '/api/disconnect': (_, body) => turn(async () => { const s = (await listSources(desk.db)).find((x) => x.id === Number(body.id)); if (s) { await desk.forget(s.id, kind(s.connector)); await removeSource(desk.db, s.id); } return {}; }),
     '/api/released': (_, body) => turn(async () => {
       const day = String(body.day ?? '');
@@ -46,6 +69,9 @@ export function api(desk: Desk, now = () => new Date()): Ask {
   };
   return async (path, body) => { if (!Object.hasOwn(all, path)) throw new ConnectorError('missing', 'Unknown'); return all[path](path, body); };
 }
+
+/** Pointers to files are no part of what makes a connection the same. */
+const sorted = (f: Record<string, string>) => Object.entries(f).filter(([, v]) => v && !v.startsWith('@')).sort();
 
 /** Every saved connection with an open door. */
 export async function live(desk: Desk): Promise<Live[]> {

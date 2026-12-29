@@ -25,11 +25,13 @@
 /* Begin PBXFileReference section */
 		07A38B9E9324A5C8F7EA6423 /* peek.rs */ = {isa = PBXFileReference; path = peek.rs; sourceTree = "<group>"; };
 		0FFE5BB52F63D38ECDFD165D /* main.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = main.mm; sourceTree = "<group>"; };
+		11052AA12135F4A8C57C1BA0 /* vault.rs */ = {isa = PBXFileReference; path = vault.rs; sourceTree = "<group>"; };
 		148BA5BA1B966F96524B4CD9 /* MetalKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = MetalKit.framework; path = System/Library/Frameworks/MetalKit.framework; sourceTree = SDKROOT; };
 		1492FB8C9AE14CFDC7E437E3 /* Metal.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Metal.framework; path = System/Library/Frameworks/Metal.framework; sourceTree = SDKROOT; };
 		15DF777859F7636577C3DD3E /* Security.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Security.framework; path = System/Library/Frameworks/Security.framework; sourceTree = SDKROOT; };
 		15F1820168FE27C2B259DCE3 /* QuartzCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuartzCore.framework; path = System/Library/Frameworks/QuartzCore.framework; sourceTree = SDKROOT; };
 		193D89C968E45C69B760432D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		1C358D5F5E8EED7FBC0D9201 /* hand.rs */ = {isa = PBXFileReference; path = hand.rs; sourceTree = "<group>"; };
 		20A8E5947DB0F4BE1960269B /* door.rs */ = {isa = PBXFileReference; path = door.rs; sourceTree = "<group>"; };
 		24BA4ACF9F666CB0A295AEEE /* CoreGraphics.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreGraphics.framework; path = System/Library/Frameworks/CoreGraphics.framework; sourceTree = SDKROOT; };
 		2A869607F08B91AC00BF8A60 /* LaunchScreen.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = LaunchScreen.storyboard; sourceTree = "<group>"; };
@@ -144,11 +146,13 @@
 			isa = PBXGroup;
 			children = (
 				20A8E5947DB0F4BE1960269B /* door.rs */,
+				1C358D5F5E8EED7FBC0D9201 /* hand.rs */,
 				56F22B1B95F030FFC8F8E71E /* lib.rs */,
 				FC94E2C896238016A83550BA /* main.rs */,
 				07A38B9E9324A5C8F7EA6423 /* peek.rs */,
 				DDD63B2AED8AA52CE0B1E672 /* sign.rs */,
 				2F7762F77843FD9640950A93 /* store.rs */,
+				11052AA12135F4A8C57C1BA0 /* vault.rs */,
 			);
 			name = src;
 			path = ../../src;
@@ -161,14 +165,14 @@
 			path = Externals;
 			sourceTree = "<group>";
 		};
-		"TEMP_80AC2D07-23BA-4E91-962E-BE1E46903BC3" /* x86_64 */ = {
+		"TEMP_3C231FF7-44E8-42AE-9022-93F33687EC1D" /* x86_64 */ = {
 			isa = PBXGroup;
 			children = (
 			);
 			path = x86_64;
 			sourceTree = "<group>";
 		};
-		"TEMP_ED02BD57-D799-4514-B5F4-017D83986FB6" /* arm64 */ = {
+		"TEMP_3E1B3EEE-12AE-438A-8561-6AD7AE04079C" /* arm64 */ = {
 			isa = PBXGroup;
 			children = (
 			);

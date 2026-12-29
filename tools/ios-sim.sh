@@ -8,6 +8,8 @@ npm run -s build >&2
 cargo build --manifest-path src-tauri/Cargo.toml --lib --target aarch64-apple-ios-sim --features tauri/custom-protocol >&2
 mkdir -p src-tauri/gen/apple/Externals/arm64/debug
 cp src-tauri/target/aarch64-apple-ios-sim/debug/libappano_lib.a src-tauri/gen/apple/Externals/arm64/debug/libapp.a
+(cd src-tauri/gen/apple && xcodegen generate --quiet --spec project.yml)
 OUT="$PWD/src-tauri/target/ios-sim"
-xcodebuild -quiet -project src-tauri/gen/apple/appano.xcodeproj -scheme appano_iOS -configuration debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$OUT" APPANO_PREBUILT=1 CODE_SIGNING_ALLOWED=NO ARCHS=arm64 build >&2
+# Signed on this computer only ("-"): without any signature the simulator has no keychain.
+xcodebuild -quiet -project src-tauri/gen/apple/appano.xcodeproj -scheme appano_iOS -configuration debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$OUT" APPANO_PREBUILT=1 CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual ARCHS=arm64 build >&2
 ls -d "$OUT"/Build/Products/*/*.app

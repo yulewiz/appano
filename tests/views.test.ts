@@ -40,6 +40,15 @@ test('Play report: quoted cells, days before the asked one are left out, changed
   assert.deepEqual(parseInstalls(csv, 'com.x', '2026-12-02').map((x) => [x.day, x.dims?.country, x.value, x.name]), [['2026-12-02', 'US', 2, 'installs.users']]);
   assert.throws(() => parseInstalls('Date,Country\n', 'com.x', '2026-12-02'), /columns changed/);
 });
+test('connections from another device: tried first, kept once, a key that fails is not kept', async () => {
+  const db = await openDb(':memory:'), kept: number[] = [], play = CONNECTORS.find((c) => c.id === 'google-play')!;
+  let status = 200; const ctx: any = { now: () => new Date(NOW), field: (k: string) => ({ packageName: 'a.b' })[k], get: async () => ({ status, text: () => '{}', json: () => ({}) }) };
+  const ask = api({ ...nodeDesk(db, memory()), handIn: async (code) => { assert.equal(code, 'X'); return [{ connector: play, fields: { packageName: 'a.b' }, ctx, keep: async (id) => { kept.push(id); } }]; } });
+  assert.deepEqual(await ask('/api/hand-in', { code: 'X' }), { kept: 1 }); assert.deepEqual(await ask('/api/hand-in', { code: 'X' }), { kept: 1 });
+  assert.equal((await listSources(db)).length, 1, 'the same connection only renews its key'); assert.deepEqual(kept, [1, 1]);
+  status = 401; await assert.rejects(ask('/api/hand-in', { code: 'X' }), /not accepted/); assert.equal(kept.length, 2);
+  await assert.rejects(api(nodeDesk(db, memory()))('/api/hand-over', {}), /Only a Mac/);
+});
 test('what a key can go wrong with is said in Turkish too', () => {
   const said = (f: string) => [...readFileSync(new URL(`../${f}`, import.meta.url), 'utf8').matchAll(/(?:ConnectorError|trouble)\("?'?(?:auth|permission)"?'?, ["']([^"']+)["']/g)].map((m) => m[1]);
   const all = new Set(['src/host/sign.ts', 'src/desk/api.ts', 'src-tauri/src/door.rs'].flatMap(said)); assert.ok(all.size >= 6);

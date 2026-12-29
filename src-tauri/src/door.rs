@@ -1,7 +1,7 @@
 //! The only way from Appano to a store: https, GET, the hosts a connector lists, no redirects. It holds the secrets and
 //! signs every request, so the window and the connectors never see one again after it was typed in. src/host does the same
 //! on Node, the tests of both sides check the same promises.
-use crate::sign::{self, sign};
+use crate::{hand, sign::{self, sign}, vault};
 use base64::{Engine, engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD}};
 use flate2::read::GzDecoder;
 use serde::{Deserialize, Serialize};
@@ -12,7 +12,6 @@ use tauri::Url;
 /// Written by `npm run build` from src/connectors. The window cannot change it.
 const LIST: &str = include_str!("../connectors.json");
 const GOOGLE: &str = "https://oauth2.googleapis.com/token";
-const SERVICE: &str = "Appano";
 const LIMIT: u64 = 64 * 1024 * 1024;
 
 pub type Values = HashMap<String, String>;
@@ -51,6 +50,14 @@ fn trouble(trouble: &'static str, message: impl Into<String>) -> Trouble {
 pub struct Reply {
     status: u16,
     body: String,
+}
+
+/// A connection that came from another device.
+#[derive(Serialize)]
+pub struct Received {
+    attempt: u64,
+    connector: String,
+    fields: Values,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -126,10 +133,6 @@ fn text(mut body: Vec<u8>) -> Result<String, std::io::Error> {
     Ok(String::from_utf8_lossy(body.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(&body)).into_owned())
 }
 
-fn vault(source: i64, field: &str) -> Result<keyring::Entry, Trouble> {
-    keyring::Entry::new(SERVICE, &format!("{source}.{field}")).map_err(|_| trouble("auth", "The keychain refused"))
-}
-
 /// A stored field that starts with @ is a path: the file stays where it is and is read when needed.
 fn from_file(path: &str) -> String {
     let p = path.trim_start_matches('@');
@@ -166,20 +169,50 @@ impl Door {
 
     /// Keeps typed values in memory while the user tries them.
     pub fn attempt(&self, id: &str, values: Values) -> Result<u64, Trouble> {
-        let kind = self.kind(id)?;
+        self.start(vec![(self.kind(id)?, values)]).pop().ok_or_else(|| trouble("missing", "Nothing to try"))
+    }
+
+    /// Older tries that were not kept are over.
+    fn start(&self, list: Vec<(Kind, Values)>) -> Vec<u64> {
         let mut o = self.open.lock().unwrap();
-        o.1 += 1;
-        let n = o.1;
-        // An older try that was not kept is over.
         o.0.retain(|w, _| matches!(w, Who::Saved(_)));
-        o.0.insert(Who::Attempt(n), Open { kind, values, token: None });
-        Ok(n)
+        list.into_iter().map(|(kind, values)| { o.1 += 1; let n = o.1; o.0.insert(Who::Attempt(n), Open { kind, values, token: None }); n }).collect()
+    }
+
+    /// Every connection, with its secrets, in a locked file. The code goes to the screen, the secrets never do.
+    #[cfg_attr(mobile, allow(dead_code))]
+    pub fn hand_over(&self, list: Vec<(i64, String, Values)>) -> Result<(Vec<u8>, String), Trouble> {
+        let mut out = Vec::new();
+        for (source, id, fields) in list {
+            self.saved(source, &id, fields)?;
+            let o = self.open.lock().unwrap();
+            out.push(json!({ "connector": id, "values": o.0.get(&Who::Saved(source)).map(|x| &x.values) }));
+        }
+        let no = || trouble("auth", "The file could not be made");
+        let code = hand::new_code().ok_or_else(no)?;
+        Ok((hand::lock(&code, json!({ "v": 1, "list": out }).to_string().as_bytes()).ok_or_else(no)?, code))
+    }
+
+    /// Opens such a file. Every connection in it becomes a try, the window gets back only what is not secret.
+    pub fn hand_in(&self, file: &[u8], code: &str) -> Result<Vec<Received>, Trouble> {
+        #[derive(Deserialize)]
+        struct One { connector: String, values: Values }
+        #[derive(Deserialize)]
+        struct All { list: Vec<One> }
+        if !hand::is_ours(file) {
+            return Err(trouble("schema", "This file is not from Appano"));
+        }
+        let text = hand::unlock(code, file).ok_or_else(|| trouble("auth", "The code does not fit this file"))?;
+        let all: All = serde_json::from_slice(&text).map_err(|_| trouble("schema", "This file is not from Appano"))?;
+        let list = all.list.into_iter().map(|x| Ok((self.kind(&x.connector)?, x.values))).collect::<Result<Vec<_>, Trouble>>()?;
+        let open: Vec<_> = list.iter().map(|(k, v)| (k.id.clone(), v.iter().filter(|(f, _)| !k.secrets.contains(f)).map(|(a, b)| (a.clone(), b.clone())).collect::<Values>())).collect();
+        Ok(self.start(list).into_iter().zip(open).map(|(attempt, (connector, fields))| Received { attempt, connector, fields }).collect())
     }
 
     pub fn keep(&self, attempt: u64, source: i64) -> Result<(), Trouble> {
         let o = self.open.lock().unwrap().0.remove(&Who::Attempt(attempt)).ok_or_else(|| trouble("missing", "This try is over"))?;
         for f in &o.kind.secrets {
-            vault(source, f)?.set_password(&STANDARD.encode(o.values.get(f).map(String::as_str).unwrap_or_default())).map_err(|_| trouble("auth", "The keychain refused"))?;
+            vault::put(source, f, &STANDARD.encode(o.values.get(f).map(String::as_str).unwrap_or_default())).ok_or_else(|| trouble("auth", "The keychain refused"))?;
         }
         Ok(())
     }
@@ -190,7 +223,7 @@ impl Door {
         for f in &kind.secrets {
             let v = match fields.get(f) {
                 Some(p) if p.starts_with('@') => from_file(p),
-                _ => vault(source, f)?.get_password().ok().and_then(|x| STANDARD.decode(x).ok()).and_then(|x| String::from_utf8(x).ok()).unwrap_or_default(),
+                _ => vault::get(source, f).and_then(|x| STANDARD.decode(x).ok()).and_then(|x| String::from_utf8(x).ok()).unwrap_or_default(),
             };
             fields.insert(f.clone(), v);
         }
@@ -203,7 +236,7 @@ impl Door {
     pub fn forget(&self, source: i64, id: &str) -> Result<(), Trouble> {
         self.open.lock().unwrap().0.remove(&Who::Saved(source));
         for f in &self.kind(id)?.secrets {
-            let _ = vault(source, f)?.delete_credential();
+            vault::drop(source, f);
         }
         Ok(())
     }
@@ -312,6 +345,21 @@ mod tests {
         let wide: Vec<u8> = [0xff, 0xfe].into_iter().chain("Gün".encode_utf16().flat_map(u16::to_le_bytes)).collect();
         assert_eq!(text(wide).unwrap(), "Gün");
         assert_eq!(text(b"plain".to_vec()).unwrap(), "plain");
+    }
+
+    #[test]
+    fn a_hand_over_brings_every_connection_and_shows_no_secret() {
+        let path = std::env::temp_dir().join("appano-test-key");
+        std::fs::write(&path, "TOP SECRET").unwrap();
+        let at = format!("@{}", path.display());
+        let (mac, phone) = (Door::new(), Door::new());
+        let (file, code) = mac.hand_over(vec![(1, "app-store-connect".into(), Values::from([("privateKey".into(), at.clone()), ("keyId".into(), "K".into())])), (2, "google-play".into(), Values::from([("serviceAccount".into(), at), ("packageName".into(), "a.b".into())]))]).unwrap();
+        assert!(phone.hand_in(&file, "ABCD-EFGH-JKLM").is_err_and(|e| e.trouble == "auth") && phone.hand_in(b"hello", &code).is_err_and(|e| e.trouble == "schema"));
+        let got = phone.hand_in(&file, &code).unwrap();
+        assert_eq!(got.iter().map(|x| x.connector.as_str()).collect::<Vec<_>>(), ["app-store-connect", "google-play"]);
+        assert!(!json!(got).to_string().contains("SECRET") && got[0].fields["keyId"] == "K" && got[1].fields["packageName"] == "a.b");
+        let o = phone.open.lock().unwrap();
+        assert!(got.iter().all(|x| o.0[&Who::Attempt(x.attempt)].values.values().any(|v| v == "TOP SECRET")));
     }
 
     #[test]

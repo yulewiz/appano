@@ -16,7 +16,6 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 base64 = "0.22"
 flate2 = "1"
-keyring = { version = "3", features = ["apple-native", "windows-native"] }
 rusqlite = { version = "0.37", features = ["bundled", "limits"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -41,13 +40,13 @@ aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"]
 
 # Only for trying the app without hands, see src/peek.rs.
 [features]
-peek = ["dep:block2", "dep:objc2", "dep:objc2-app-kit", "dep:objc2-foundation", "dep:objc2-web-kit"]
+peek = ["dep:block2", "dep:objc2", "dep:objc2-web-kit"]
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = { version = "0.6", optional = true }
 objc2 = { version = "0.6", optional = true }
-objc2-app-kit = { version = "0.3", optional = true, default-features = false, features = ["std", "NSButton", "NSControl", "NSImage", "NSResponder", "NSView", "NSWindow"] }
-objc2-foundation = { version = "0.3", optional = true, default-features = false, features = ["std", "NSData", "NSError"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSButton", "NSControl", "NSImage", "NSResponder", "NSSharingService", "NSView", "NSWindow"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSData", "NSError", "NSString", "NSURL"] }
 objc2-web-kit = { version = "0.3", optional = true, default-features = false, features = ["std", "block2", "objc2-app-kit", "WKWebView", "WKSnapshotConfiguration"] }
 
 [profile.dev]
@@ -59,3 +58,7 @@ lto = "thin"
 opt-level = "s"
 panic = "abort"
 strip = true
+
+# An iPhone has its own way in src/vault.rs.
+[target.'cfg(not(target_os = "ios"))'.dependencies]
+keyring = { version = "3", features = ["apple-native", "windows-native"] }

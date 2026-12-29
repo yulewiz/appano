@@ -53,6 +53,18 @@ targets:
         CFBundleAllowMixedLocalizations: true
         # Only Apple's own TLS and signatures are used, see src-tauri/src/sign.rs and door.rs.
         ITSAppUsesNonExemptEncryption: false
+        # The locked hand-over file from the Mac, see src-tauri/src/hand.rs.
+        LSSupportsOpeningDocumentsInPlace: false
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: app.appano.handover
+            UTTypeDescription: Appano connections
+            UTTypeConformsTo: [public.data]
+            UTTypeTagSpecification: { public.filename-extension: [appano] }
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Appano connections
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Owner
+            LSItemContentTypes: [app.appano.handover]
         CFBundleShortVersionString: 1.0.0
         CFBundleVersion: "1"
     entitlements:

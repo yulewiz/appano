@@ -1,5 +1,6 @@
 // The desk inside the desktop app. The native side (src-tauri) holds the database file, the secrets and the network. This
 // file only passes the questions on, the rules are the same ones the local server uses.
+import { CONNECTORS } from '../connectors/index.ts';
 import { migrate, type Db } from '../core/db.ts';
 import { fillDemo } from '../core/demo.ts';
 import { ConnectorError, type Connector, type Context } from '../core/types.ts';
@@ -33,6 +34,11 @@ const desk: Desk = {
     return { ctx: context(c, values, { attempt }), keep: (source) => door('door_keep', { attempt, source }) };
   },
   forget: (source, c) => door('door_forget', { source, connector: c.id }),
+  handOver: (list) => door('hand_over', { list: list.map((s) => [s.id, s.connector, s.fields]) }),
+  async handIn(code, file) {
+    const got = await door<{ attempt: number; connector: string; fields: Record<string, string> }[]>('hand_in', { code, file });
+    return got.flatMap((x) => { const connector = CONNECTORS.find((c) => c.id === x.connector); return connector ? [{ connector, fields: x.fields, ctx: context(connector, x.fields, { attempt: x.attempt }), keep: (source: number) => door<void>('door_keep', { attempt: x.attempt, source }) }] : []; });
+  },
 };
 
 /** Made up apps in a database that lives in memory. No door is ever opened from here. */
@@ -44,9 +50,10 @@ async function demo(): Promise<Ask> {
   return (made = api({ db: d, demo: true, saved: no, attempt: no, forget: no }));
 }
 
-export async function start(on: { refresh(force: boolean): void; words: Record<string, string> }): Promise<{ ask: Ask; demo(): Promise<Ask>; platform: string; notify(title: string, body: string): void }> {
+export async function start(on: { refresh(force: boolean): void; handed(): void; words: Record<string, string> }): Promise<{ ask: Ask; demo(): Promise<Ask>; platform: string; notify(title: string, body: string): void }> {
   await migrate(db);
   await event.listen('tick', () => on.refresh(false)); await event.listen('refresh', () => on.refresh(true));
+  await event.listen('handed', on.handed); if (await core.invoke<boolean>('hand_waiting')) setTimeout(on.handed, 0);
   void core.invoke('menus', { words: on.words });
   document.addEventListener('click', (e) => { const a = (e.target as Element).closest<HTMLAnchorElement>('a[target=_blank]'); if (a) { e.preventDefault(); void core.invoke('open_page', { url: a.href }); } });
   return { ask: api(desk), demo, platform: await core.invoke<string>('platform'), notify: (title, body) => void core.invoke('notify', { title, body }) };

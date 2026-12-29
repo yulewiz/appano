@@ -1,14 +1,16 @@
 //! The native half of Appano: a window, the database file, the door to the stores, the menu bar. What to ask a store and
 //! what to show is decided in src/, in TypeScript.
 mod door;
+mod hand;
 #[cfg(all(feature = "peek", target_os = "macos"))]
 mod peek;
 mod sign;
+mod vault;
 mod store;
 
-use door::{Door, Reply, Trouble, Values, Who};
+use door::{Door, Received, Reply, Trouble, Values, Who};
 use serde_json::{Map, Value};
-use std::{path::PathBuf, sync::Arc, thread, time::Duration};
+use std::{path::PathBuf, sync::{Arc, Mutex}, thread, time::Duration};
 use store::Store;
 use tauri::{AppHandle, Emitter, Manager, State, Url, WebviewUrl, WebviewWindowBuilder};
 #[cfg(desktop)]
@@ -40,8 +42,11 @@ fn door_try(door: Doors, connector: String, values: Values) -> Result<u64, Troub
 }
 
 #[tauri::command(async)]
-fn door_keep(door: Doors, attempt: u64, source: i64) -> Result<(), Trouble> {
-    door.keep(attempt, source)
+fn door_keep(door: Doors, waiting: State<Waiting>, attempt: u64, source: i64) -> Result<(), Trouble> {
+    door.keep(attempt, source)?;
+    // A hand-over file waits until something in it was kept: without a network the code can simply be tried again.
+    if let Ok(mut w) = waiting.0.lock() { *w = None; }
+    Ok(())
 }
 
 #[tauri::command(async)]
@@ -58,6 +63,78 @@ fn door_forget(door: Doors, source: i64, connector: String) -> Result<(), Troubl
 async fn door_get(door: Doors<'_>, source: Option<i64>, attempt: Option<u64>, url: String) -> Result<Reply, Trouble> {
     let (door, who) = (door.inner().clone(), match (source, attempt) { (Some(s), _) => Who::Saved(s), (_, a) => Who::Attempt(a.unwrap_or_default()) });
     tauri::async_runtime::spawn_blocking(move || door.get(who, &url)).await.unwrap_or_else(|_| Err(Trouble { trouble: "network", message: "The request was cut off".into() }))
+}
+
+/// A hand-over file that was opened with Appano and waits for its code.
+#[derive(Default)]
+struct Waiting(Mutex<Option<Vec<u8>>>);
+
+/// Locks every connection into one file and offers it over AirDrop. Gives back the code to show.
+#[cfg(target_os = "macos")]
+#[tauri::command]
+async fn hand_over(app: AppHandle, door: Doors<'_>, list: Vec<(i64, String, Values)>) -> Result<String, Trouble> {
+    let no = |_| Trouble { trouble: "auth", message: "The file could not be made".into() };
+    let door = door.inner().clone();
+    let (file, code) = tauri::async_runtime::spawn_blocking(move || door.hand_over(list)).await.map_err(|_| no(()))??;
+    let dir = app.path().app_cache_dir().map_err(|_| no(()))?;
+    let path = dir.join("Appano.appano");
+    std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, file)).map_err(|_| no(()))?;
+    let shown = path.clone();
+    let _ = app.run_on_main_thread(move || airdrop(&shown));
+    // Long enough to send it, then it is gone from this computer.
+    thread::spawn(move || {
+        thread::sleep(Duration::from_secs(600));
+        let _ = std::fs::remove_file(path);
+    });
+    Ok(code)
+}
+#[cfg(not(target_os = "macos"))]
+#[tauri::command]
+fn hand_over() -> Result<String, Trouble> {
+    Err(Trouble { trouble: "missing", message: "Only a Mac can send it".into() })
+}
+
+#[cfg(target_os = "macos")]
+fn airdrop(path: &std::path::Path) {
+    use objc2_app_kit::{NSSharingService, NSSharingServiceNameSendViaAirDrop};
+    use objc2_foundation::{NSArray, NSString, NSURL};
+    unsafe {
+        let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
+        if let Some(s) = NSSharingService::sharingServiceNamed(NSSharingServiceNameSendViaAirDrop) {
+            s.performWithItems(&NSArray::from_slice(&[url.as_ref()]));
+        }
+    }
+}
+
+/// Is there a hand-over file waiting for its code?
+#[tauri::command]
+fn hand_waiting(waiting: State<Waiting>) -> bool {
+    waiting.0.lock().is_ok_and(|w| w.is_some())
+}
+
+/// Opens the waiting file, or the one the user picked in the window (`file`, base64).
+#[tauri::command]
+async fn hand_in(door: Doors<'_>, waiting: State<'_, Waiting>, code: String, file: Option<String>) -> Result<Vec<Received>, Trouble> {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let bytes = match file { Some(f) => STANDARD.decode(f).ok(), None => waiting.0.lock().ok().and_then(|w| w.clone()) };
+    let bytes = bytes.ok_or(Trouble { trouble: "missing", message: "There is no file from another device".into() })?;
+    let door = door.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || door.hand_in(&bytes, &code)).await.map_err(|_| Trouble { trouble: "auth", message: "The code does not fit this file".into() })?
+}
+
+/// The system opened a file with Appano. Our copy of it is deleted at once.
+#[cfg(any(target_os = "macos", mobile))]
+fn arrived(app: &AppHandle, urls: &[Url]) {
+    for u in urls {
+        let Some(path) = u.to_file_path().ok().filter(|p| p.extension().is_some_and(|e| e == "appano")) else { continue };
+        let small = std::fs::metadata(&path).is_ok_and(|m| m.len() < 1_000_000);
+        if let Some(bytes) = small.then(|| std::fs::read(&path).ok()).flatten().filter(|b| hand::is_ours(b)) {
+            if let Ok(mut w) = app.state::<Waiting>().0.lock() { *w = Some(bytes); }
+            let _ = app.emit("handed", ());
+        }
+        #[cfg(mobile)]
+        let _ = std::fs::remove_file(&path);
+    }
 }
 
 /// Pages of the stores open in the user's browser, nothing else does.
@@ -130,10 +207,11 @@ pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![db_all, db_batch, door_try, door_keep, door_open, door_forget, door_get, open_page, platform, notify, menus])
+        .invoke_handler(tauri::generate_handler![db_all, db_batch, door_try, door_keep, door_open, door_forget, door_get, open_page, platform, notify, menus, hand_over, hand_waiting, hand_in])
         .setup(|app| {
             app.manage(Stores { own: Store::open(&data_file(app.handle())?)?, demo: Store::memory()? });
             app.manage(Arc::new(Door::new()));
+            app.manage(Waiting::default());
             let w = WebviewWindowBuilder::new(app, "main", WebviewUrl::default()).on_navigation(|u| u.scheme() == "tauri" || u.host_str() == Some("tauri.localhost"));
             // The board keeps itself fresh while the window is closed.
             #[cfg(desktop)]
@@ -160,8 +238,11 @@ pub fn run() {
         })
         // Closing the window leaves Appano in the menu bar. Quitting is in the menus.
         .on_window_event(|w, e| if let tauri::WindowEvent::CloseRequested { api, .. } = e { api.prevent_close(); let _ = w.hide(); });
-    app.build(tauri::generate_context!()).expect("Appano could not start").run(|_app, _e| {
+    app.build(tauri::generate_context!()).expect("Appano could not start").run(|_app, _e| match _e {
         #[cfg(target_os = "macos")]
-        if let tauri::RunEvent::Reopen { .. } = _e { show(_app); }
+        tauri::RunEvent::Reopen { .. } => show(_app),
+        #[cfg(any(target_os = "macos", mobile))]
+        tauri::RunEvent::Opened { urls } => arrived(_app, &urls),
+        _ => {}
     });
 }
