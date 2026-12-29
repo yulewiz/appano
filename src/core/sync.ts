@@ -6,11 +6,12 @@ import { ConnectorError, type Capability, type Connector, type Context, type Pro
 
 export interface Live { id: number; connector: Connector; ctx: Context }
 const MIN = 60_000, DAY = 864e5, FIRST_DAYS = 90;
-/** Trouble the user has to fix: asking again every few minutes does not help, once a day is enough. */
-const USER = new Set<Trouble>(['auth', 'permission', 'missing', 'schema']);
+/** Trouble the user has to fix: asking again every few minutes does not help, once a day is enough. A right that was just
+ * given may take the store hours to apply, so that one is tried more often. */
+const USER = new Set<Trouble>(['auth', 'missing', 'schema']);
 
 export const wait = (trouble: Trouble, fails: number, retryAfter?: number): number =>
-  retryAfter ? retryAfter * 1000 : USER.has(trouble) ? DAY : Math.min(6 * 60, 5 * 2 ** Math.min(fails - 1, 10)) * MIN;
+  retryAfter ? retryAfter * 1000 : USER.has(trouble) ? DAY : trouble === 'permission' ? 3 * 60 * MIN : Math.min(6 * 60, 5 * 2 ** Math.min(fails - 1, 10)) * MIN;
 
 /** First day to ask for: a few days back from the last one we have, because stores correct recent days. */
 export async function since(db: Db, store: string, id: string, capability: Capability, c: Connector, now: Date): Promise<string> {

@@ -33,7 +33,8 @@ test('one broken permission does not stop the others and keeps the last good tim
   const r = await sync(db, [{ id, connector: c, ctx: {} as any }], () => now), s = Object.fromEntries((await listSyncs(db)).map((x) => [x.capability, x]));
   assert.deepEqual(r.trouble.map((x) => x.capability), ['reviews']);
   assert.equal(s.reviews.okAt, T0.toISOString()); assert.equal(s.installs.okAt, now.toISOString());
-  assert.equal(s.reviews.nextAt, new Date(now.getTime() + 864e5).toISOString(), 'the user has to fix it, once a day is enough');
+  assert.equal(s.reviews.nextAt, new Date(now.getTime() + 3 * 3600_000).toISOString(), 'a new right may take hours, so it is tried again');
+  assert.equal(wait('auth', 1), 864e5, 'the user has to fix it, once a day is enough');
 });
 
 test('waiting grows after network trouble, and the store decides when it says so', () => {
