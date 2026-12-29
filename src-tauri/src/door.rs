@@ -6,7 +6,7 @@ use base64::{Engine, engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD}};
 use flate2::read::GzDecoder;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::{collections::HashMap, io::Read, sync::Mutex, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
+use std::{collections::HashMap, io::Read, sync::Mutex, time::{Duration, SystemTime, UNIX_EPOCH}};
 use tauri::Url;
 
 /// Written by `npm run build` from src/connectors. The window cannot change it.
@@ -69,7 +69,9 @@ pub enum Who {
 struct Open {
     kind: Kind,
     values: Values,
-    token: Option<(String, Instant)>,
+    /// With the second it ends at, on the wall clock: `Instant` stands still while a Mac or a phone sleeps, and a token that
+    /// ended during the sleep would still look good.
+    token: Option<(String, u64)>,
 }
 
 pub struct Door {
@@ -146,6 +148,18 @@ fn tls() -> ureq::tls::TlsConfig {
     return ureq::tls::TlsConfig::builder().provider(ureq::tls::TlsProvider::NativeTls).root_certs(ureq::tls::RootCerts::PlatformVerifier).build();
     #[cfg(not(target_vendor = "apple"))]
     ureq::tls::TlsConfig::default()
+}
+
+/// A kept token that is refused says nothing about the key: only a refused new one does.
+fn twice<K, R>(kept: Option<K>, ask: impl Fn(Option<K>) -> Result<R, Trouble>, status: impl Fn(&R) -> u16) -> Result<R, Trouble> {
+    let old = kept.is_some();
+    let r = ask(kept)?;
+    if old && status(&r) == 401 { ask(None) } else { Ok(r) }
+}
+
+/// Still to be used? Not when the clock was turned back by more than a token lives, either.
+fn good(until: u64, now: u64) -> bool {
+    until > now && until - now <= 3600
 }
 
 impl Door {
@@ -242,12 +256,12 @@ impl Door {
     }
 
     /// The token a request carries. It lives in memory and is renewed before it ends.
-    fn token(&self, who: Who, kind: &Kind, v: &Values, kept: Option<(String, Instant)>) -> Result<Option<String>, Trouble> {
+    fn token(&self, who: Who, kind: &Kind, v: &Values, kept: Option<(String, u64)>) -> Result<Option<String>, Trouble> {
         let get = |k: &String| v.get(k).map(String::as_str).unwrap_or_default();
-        if let Some((t, until)) = kept && until > Instant::now() {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or_default();
+        if let Some((t, until)) = kept && good(until, now) {
             return Ok(Some(t));
         }
-        let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or_default();
         let (token, minutes) = match &kind.auth {
             Auth::None => return Ok(None),
             Auth::Bearer { token } => return Ok(Some(get(token).to_string())),
@@ -260,7 +274,7 @@ impl Door {
             }
         };
         if let Some(o) = self.open.lock().unwrap().0.get_mut(&who) {
-            o.token = Some((token.clone(), Instant::now() + Duration::from_secs(minutes * 60)));
+            o.token = Some((token.clone(), now + minutes * 60));
         }
         Ok(Some(token))
     }
@@ -272,11 +286,14 @@ impl Door {
             (x.kind.clone(), x.values.clone(), x.token.clone())
         };
         let ((u, own), none) = (allowed(&kind, url)?, |_| trouble("network", format!("{}: no connection", kind.name)));
-        let mut q = self.agent.get(u.as_str());
-        if own && let Some(t) = self.token(who, &kind, &values, kept)? {
-            q = q.header("Authorization", format!("Bearer {t}"));
-        }
-        let mut r = q.call().map_err(none)?;
+        let ask = |kept: Option<(String, u64)>| {
+            let mut q = self.agent.get(u.as_str());
+            if own && let Some(t) = self.token(who, &kind, &values, kept)? {
+                q = q.header("Authorization", format!("Bearer {t}"));
+            }
+            q.call().map_err(none)
+        };
+        let mut r = twice(kept.filter(|_| own), ask, |r| r.status().as_u16())?;
         let body = r.body_mut().with_config().limit(LIMIT).read_to_vec().map_err(none)?;
         let kind_of = r.headers().get("content-type").and_then(|x| x.to_str().ok()).unwrap_or_default().split(';').next().unwrap_or_default();
         if let "image/png" | "image/jpeg" | "image/webp" = kind_of {
@@ -293,6 +310,21 @@ mod tests {
     use flate2::{Compression, write::GzEncoder};
     use aws_lc_rs::{rand::SystemRandom, signature::{ECDSA_P256_SHA256_FIXED, ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair, RSA_PKCS1_2048_8192_SHA256, RsaKeyPair, UnparsedPublicKey}};
     use std::{io::Write, process::Command};
+
+    #[test]
+    fn a_refused_old_token_is_followed_by_a_new_one() {
+        let asked = std::cell::RefCell::new(vec![]);
+        let run = |kept: Option<&'static str>, old: u16, new: u16| {
+            asked.borrow_mut().clear();
+            let r = twice(kept, |k| { asked.borrow_mut().push(k); Ok(if k.is_some() { old } else { new }) }, |s| *s).ok();
+            (r, asked.borrow().len())
+        };
+        assert_eq!([run(Some("old"), 401, 200), run(Some("old"), 200, 200), run(Some("old"), 403, 200), run(None, 0, 401), run(Some("old"), 401, 401)], [(Some(200), 2), (Some(200), 1), (Some(403), 1), (Some(401), 1), (Some(401), 2)]);
+    }
+    #[test]
+    fn a_token_ends_on_the_wall_clock() {
+        assert!(good(1_000, 900) && !good(1_000, 1_000) && !good(1_000, 9_000) && !good(100_000, 1_000));
+    }
 
     fn file(der: &[u8]) -> String {
         format!("-----BEGIN PRIVATE KEY-----\n{}\n-----END PRIVATE KEY-----\n", STANDARD.encode(der))

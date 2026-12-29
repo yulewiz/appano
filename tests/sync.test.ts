@@ -34,7 +34,7 @@ test('one broken permission does not stop the others and keeps the last good tim
   assert.deepEqual(r.trouble.map((x) => x.capability), ['reviews']);
   assert.equal(s.reviews.okAt, T0.toISOString()); assert.equal(s.installs.okAt, now.toISOString());
   assert.equal(s.reviews.nextAt, new Date(now.getTime() + 3 * 3600_000).toISOString(), 'a new right may take hours, so it is tried again');
-  assert.equal(wait('auth', 1), 864e5, 'the user has to fix it, once a day is enough');
+  assert.deepEqual([1, 3, 4, 30].map((n) => wait('auth', n) / 3_600_000), [1, 1, 24, 24], 'one no is not the end, after some the user has to fix it');
 });
 
 test('waiting grows after network trouble, and the store decides when it says so', () => {

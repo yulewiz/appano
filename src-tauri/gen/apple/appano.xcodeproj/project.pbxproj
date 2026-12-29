@@ -38,6 +38,7 @@
 		1C358D5F5E8EED7FBC0D9201 /* hand.rs */ = {isa = PBXFileReference; path = hand.rs; sourceTree = "<group>"; };
 		20A8E5947DB0F4BE1960269B /* door.rs */ = {isa = PBXFileReference; path = door.rs; sourceTree = "<group>"; };
 		24BA4ACF9F666CB0A295AEEE /* CoreGraphics.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreGraphics.framework; path = System/Library/Frameworks/CoreGraphics.framework; sourceTree = SDKROOT; };
+		29A66125D7E815338371CE6C /* droid.rs */ = {isa = PBXFileReference; path = droid.rs; sourceTree = "<group>"; };
 		2A869607F08B91AC00BF8A60 /* LaunchScreen.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = LaunchScreen.storyboard; sourceTree = "<group>"; };
 		2F7762F77843FD9640950A93 /* store.rs */ = {isa = PBXFileReference; path = store.rs; sourceTree = "<group>"; };
 		2FFD7DD27DFD242B278F382C /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
@@ -55,6 +56,7 @@
 		B9B8BCF156A9088640F7E593 /* assets */ = {isa = PBXFileReference; lastKnownFileType = folder; path = assets; sourceTree = SOURCE_ROOT; };
 		D79B476BAAACDE2FD9C2B12A /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		DDD63B2AED8AA52CE0B1E672 /* sign.rs */ = {isa = PBXFileReference; path = sign.rs; sourceTree = "<group>"; };
+		EE6DCD9DE4E3704999CF6AAB /* look.rs */ = {isa = PBXFileReference; path = look.rs; sourceTree = "<group>"; };
 		FC94E2C896238016A83550BA /* main.rs */ = {isa = PBXFileReference; path = main.rs; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -161,8 +163,10 @@
 			children = (
 				5ECEFAC6DC463CFF7E483FDE /* alone.rs */,
 				20A8E5947DB0F4BE1960269B /* door.rs */,
+				29A66125D7E815338371CE6C /* droid.rs */,
 				1C358D5F5E8EED7FBC0D9201 /* hand.rs */,
 				56F22B1B95F030FFC8F8E71E /* lib.rs */,
+				EE6DCD9DE4E3704999CF6AAB /* look.rs */,
 				FC94E2C896238016A83550BA /* main.rs */,
 				07A38B9E9324A5C8F7EA6423 /* peek.rs */,
 				DDD63B2AED8AA52CE0B1E672 /* sign.rs */,
@@ -181,18 +185,18 @@
 			path = Externals;
 			sourceTree = "<group>";
 		};
-		"TEMP_33027B44-D014-4949-B6D1-96E86134DC7D" /* x86_64 */ = {
-			isa = PBXGroup;
-			children = (
-			);
-			path = x86_64;
-			sourceTree = "<group>";
-		};
-		"TEMP_4A2AD338-4BDC-4745-9221-2CB19005CC7F" /* arm64 */ = {
+		"TEMP_3779F7E0-6DB1-4852-8A6B-5DE8486E7AFE" /* arm64 */ = {
 			isa = PBXGroup;
 			children = (
 			);
 			path = arm64;
+			sourceTree = "<group>";
+		};
+		"TEMP_55AA5623-66F5-4E87-A76B-E260B7E6BF39" /* x86_64 */ = {
+			isa = PBXGroup;
+			children = (
+			);
+			path = x86_64;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
