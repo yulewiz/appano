@@ -318,13 +318,16 @@ document.addEventListener('click', (e) => {
   if (v.store !== undefined) see.store = v.store;
   if (v.stars) { see.stars = v.stars as typeof see.stars; see.review = ''; }
   if (v.review) see.review = v.review;
+  // The tapped review opens where the finger is, whatever closes above it.
+  if (v.review && !v.page) { const at = b.getBoundingClientRect().top; render(); const open = openReview(); if (open) { scrollBy(0, open.getBoundingClientRect().top - at); open.scrollIntoView({ block: 'nearest' }); } return; }
   if (v.page) { location.hash = v.page; see.page = v.page as Page; }
   if (b.closest('form,dialog')) return;
   render();
 });
 document.addEventListener('change', (e) => { const x = e.target as HTMLSelectElement; if (x.id === 'country') { see.country = x.value; render(); } });
 const route = () => { const h = location.hash.slice(1) as Page; if (h in PAGE) see.page = h; };
-addEventListener('hashchange', () => { route(); render(); el('main').scrollTop = 0; scrollTo(0, 0); });
+const openReview = (): Element | null => document.querySelector('.split>ul li:has([aria-pressed=true])');
+addEventListener('hashchange', () => { route(); render(); el('main').scrollTop = 0; scrollTo(0, 0); if (see.page === 'reviews' && see.review) openReview()?.scrollIntoView({ block: 'nearest' }); });
 addEventListener('resize', () => { for (const c of charts) draw(el(c.id), c.input); });
 if ('__TAURI__' in globalThis) {
   const desk = await (await import('../desk/shell.ts')).start({ refresh: (force) => void refresh(force), handed: () => void (async () => { if (data?.demo) await demo(false); receive(true); })(), words: Object.fromEntries(MENU.map((k) => [k, t(k)])) });
