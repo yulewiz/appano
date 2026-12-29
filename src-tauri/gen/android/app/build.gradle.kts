@@ -14,7 +14,19 @@ val tauriProperties = Properties().apply {
     }
 }
 
+// The key for the store lives outside of the repository: APPANO_ANDROID_KEY is the path of a file with storeFile,
+// storePassword and keyAlias. Without it a release is built unsigned.
+val storeKey = System.getenv("APPANO_ANDROID_KEY")?.let { path -> Properties().apply { File(path).inputStream().use { load(it) } } }
+
 android {
+    storeKey?.let { k ->
+        signingConfigs.create("store") {
+            storeFile = File(k.getProperty("storeFile"))
+            storePassword = k.getProperty("storePassword")
+            keyAlias = k.getProperty("keyAlias")
+            keyPassword = k.getProperty("storePassword")
+        }
+    }
     compileSdk = 36
     namespace = "app.appano"
     defaultConfig {
@@ -39,6 +51,7 @@ android {
             }
         }
         getByName("release") {
+            if (storeKey != null) signingConfig = signingConfigs.getByName("store")
             optimization {
                enable = true
             }
