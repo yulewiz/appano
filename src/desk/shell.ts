@@ -1,6 +1,7 @@
 // The desk inside the desktop app. The native side (src-tauri) holds the database file, the secrets and the network. This
 // file only passes the questions on, the rules are the same ones the local server uses.
 import { migrate, type Db } from '../core/db.ts';
+import { fillDemo } from '../core/demo.ts';
 import { ConnectorError, type Connector, type Context } from '../core/types.ts';
 import { fields, reply } from '../host/context.ts';
 import { api, type Ask, type Desk } from './api.ts';
@@ -22,7 +23,8 @@ const context = (c: Connector, values: Record<string, string>, who: { source: nu
   },
 });
 
-const db: Db = { run: (...line) => core.invoke('db_batch', { list: [line] }), all: (...line) => core.invoke('db_all', { line }), batch: (list) => core.invoke('db_batch', { list }) };
+const base = (demo: boolean): Db => ({ run: (...line) => core.invoke('db_batch', { demo, list: [line] }), all: (...line) => core.invoke('db_all', { demo, line }), batch: (list) => core.invoke('db_batch', { demo, list }) });
+const db = base(false);
 const desk: Desk = {
   db,
   async saved(s, c) { await door('door_open', { source: s.id, connector: c.id, fields: s.fields }); return context(c, s.fields, { source: s.id }); },
@@ -33,10 +35,19 @@ const desk: Desk = {
   forget: (source, c) => door('door_forget', { source, connector: c.id }),
 };
 
-export async function start(on: { refresh(force: boolean): void; words: Record<string, string> }): Promise<{ ask: Ask; notify(title: string, body: string): void }> {
+/** Made up apps in a database that lives in memory. No door is ever opened from here. */
+let made: Ask | null = null;
+async function demo(): Promise<Ask> {
+  if (made) return made;
+  const d = base(true), no = (): never => { throw new ConnectorError('missing', 'Made up apps have no connection'); };
+  await migrate(d); await fillDemo(d, new Date());
+  return (made = api({ db: d, demo: true, saved: no, attempt: no, forget: no }));
+}
+
+export async function start(on: { refresh(force: boolean): void; words: Record<string, string> }): Promise<{ ask: Ask; demo(): Promise<Ask>; platform: string; notify(title: string, body: string): void }> {
   await migrate(db);
   await event.listen('tick', () => on.refresh(false)); await event.listen('refresh', () => on.refresh(true));
   void core.invoke('menus', { words: on.words });
   document.addEventListener('click', (e) => { const a = (e.target as Element).closest<HTMLAnchorElement>('a[target=_blank]'); if (a) { e.preventDefault(); void core.invoke('open_page', { url: a.href }); } });
-  return { ask: api(desk), notify: (title, body) => void core.invoke('notify', { title, body }) };
+  return { ask: api(desk), demo, platform: await core.invoke<string>('platform'), notify: (title, body) => void core.invoke('notify', { title, body }) };
 }

@@ -12,7 +12,7 @@ import { draw, type ChartInput } from './chart.ts';
 import { LANGS, MENU, speaker, type Key, type Lang } from './text.ts';
 
 interface Kind { id: string; name: string; fields: Field[]; steps: string[]; capabilities: string[] }
-type Data = Omit<Board, 'sources'> & { sources: { id: number; connector: string; fields: Record<string, string> }[]; kinds: Kind[] };
+type Data = Omit<Board, 'sources'> & { sources: { id: number; connector: string; fields: Record<string, string> }[]; kinds: Kind[]; demo: boolean };
 type Page = 'today' | 'versions' | 'downloads' | 'reviews' | 'connections';
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T, token = document.querySelector<HTMLMetaElement>('meta[name=appano]')!.content;
@@ -41,7 +41,13 @@ let ask: Ask = async (path, body) => {
 };
 /** What went wrong, in the user's language. */
 const why = (e: unknown): string => { if (!(e instanceof ConnectorError)) return t('error'); const x = conn(e.message); if (lang === 'en' || x !== e.message) return x; const w = trouble(e.trouble); return `${w[0].toLocaleUpperCase(lang)}${w.slice(1)}.`; };
-let notify: ((title: string, body: string) => void) | null = null;
+let notify: ((title: string, body: string) => void) | null = null, own: Ask | null = null, madeUp: (() => Promise<Ask>) | null = null;
+/** Goes to the made up apps or back to the user's own. */
+async function demo(on: boolean): Promise<void> {
+  if (!own || !madeUp) return;
+  ask = on ? await madeUp() : own; Object.assign(see, { app: null, page: on ? 'today' : 'connections', store: '', country: '', stars: '', review: '' }); location.hash = see.page;
+  if (on) await visit(); await load(); el('main').scrollTop = 0;
+}
 let toasted = 0;
 /** A popover, so it also shows above an open dialog. */
 const toast = (s: string) => { const x = el('toast'); clearTimeout(toasted); x.hidePopover(); x.textContent = s; x.showPopover(); toasted = setTimeout(() => x.hidePopover(), 3500) as unknown as number; };
@@ -120,7 +126,7 @@ const PAGE: Record<Page, () => { body: string; tools?: string }> = {
     });
     const s = series();
     return { tools: s.length ? seg() : '', body: `${away()}<h2>${t('waiting')}</h2>${list.length ? `<ul class="rows">${list.map(([a, b, p, k]) => `<li>${tile(a)}<div><b>${esc(b)}</b><p>${esc(p)}</p></div>${k}</li>`).join('')}</ul>` : `<p class="note">${t('nothing')}</p>`}
-<h2>${see.app === null ? t('apps', { n: data.apps.length }) : esc(appName(see.app))}</h2><div class="scroll"><table><thead><tr><th>${t('app')}</th><th>${t('onWay')}</th><th class="n">${t('last7')}</th><th class="wide">${t('last14')}</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>
+<h2>${see.app === null ? t('apps', { n: data.apps.length }) : esc(appName(see.app))}</h2><div class="scroll"><table class="tb-apps"><thead><tr><th>${t('app')}</th><th>${t('onWay')}</th><th class="n">${t('last7')}</th><th class="wide">${t('last14')}</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>
 <h2>${t('downloads')}</h2>${s.length ? chart('c1', s) : empty(t('noDownloads'), whyEmpty())}` };
   },
   versions() {
@@ -131,8 +137,8 @@ const PAGE: Record<Page, () => { body: string; tools?: string }> = {
     const out = (l: VersionLine): string => { const d = released(data, l.release); return d ? date(d.day) : ''; };
     const old = all.filter((l) => !way.includes(l) && !IN_STORE.includes(l.release.state)).sort((a, b) => (b.release.createdAt ?? '').localeCompare(a.release.createdAt ?? '') || byVersion(b.release.version, a.release.version));
     return { body: `<h2>${t('onWay')}</h2>${way.length ? `<ul class="rows">${way.map(row).join('')}</ul>` : `<p class="note">${t('noVersions')}</p>`}
-<h2>${t('inStore')}</h2><div class="scroll"><table><thead><tr><th>${t('app')}</th><th>${t('store')}</th><th class="n">${t('version')}</th><th>${t('share')}</th><th></th></tr></thead><tbody>${inStore(all).map((l) => `<tr><td><div class="who">${tile(l.app.id)}<b>${esc(l.app.name)}</b></div></td><td>${storeName(l.product.store)}</td><td class="n"><b>${esc(l.release.version)}</b></td><td>${share(l)}</td><td class="n">${cardButton(l)}</td></tr>`).join('')}</tbody></table></div>
-${old.length ? `<h2>${t('history')}</h2><div class="scroll"><table><thead><tr><th>${t('version')}</th><th>${t('store')}</th><th>${t('day_')}</th><th></th><th></th></tr></thead><tbody>${old.map((l) => `<tr><td><b>${esc(l.app.name)} ${esc(l.release.version)}</b></td><td>${storeName(l.product.store)}</td><td>${out(l)}</td><td>${state(l.release.state)}</td><td class="n">${l.release.state === 'replaced' ? cardButton(l) : ''}</td></tr>`).join('')}</tbody></table></div>` : ''}` };
+<h2>${t('inStore')}</h2><div class="scroll"><table class="tb-now"><thead><tr><th>${t('app')}</th><th>${t('store')}</th><th class="n">${t('version')}</th><th>${t('share')}</th><th></th></tr></thead><tbody>${inStore(all).map((l) => `<tr><td><div class="who">${tile(l.app.id)}<b>${esc(l.app.name)}</b></div></td><td>${storeName(l.product.store)}</td><td class="n"><b>${esc(l.release.version)}</b></td><td>${share(l)}</td><td class="n">${cardButton(l)}</td></tr>`).join('')}</tbody></table></div>
+${old.length ? `<h2>${t('history')}</h2><div class="scroll"><table class="tb-old"><thead><tr><th>${t('version')}</th><th>${t('store')}</th><th>${t('day_')}</th><th></th><th></th></tr></thead><tbody>${old.map((l) => `<tr><td><b>${esc(l.app.name)} ${esc(l.release.version)}</b></td><td>${storeName(l.product.store)}</td><td>${out(l)}</td><td>${state(l.release.state)}</td><td class="n">${l.release.state === 'replaced' ? cardButton(l) : ''}</td></tr>`).join('')}</tbody></table></div>` : ''}` };
   },
   downloads() {
     const stores = downloads(data, see.app, [lastDay()]).map((s) => s.store);
@@ -140,7 +146,7 @@ ${old.length ? `<h2>${t('history')}</h2><div class="scroll"><table><thead><tr><t
     if (see.store && !stores.includes(see.store)) see.store = '';
     const span = days(lastDay(), see.span), all = countries(data, see.app, days(lastDay(), 90)), s = series(), w = whole(see.app, see.span), before = w && known(w.before) ? total(w.before) : null, daily = w ? w.now[0].days.map((_, i) => sum(w.now.map((x) => x.values[i]))) : [];
     const old = see.previous ? series(see.span, see.app, see.span) : [], list = countries({ ...data, metrics: data.metrics.filter((m) => !see.store || m.store === see.store) }, see.app, span), rest = sum(list.slice(10).map((x) => x.value)), most = Math.max(1, ...list.map((x) => x.value), rest), whole_ = sum(list.map((x) => x.value));
-    const bar = (a: string, v: number) => `<li><span>${esc(a)}</span><div><i style="width:${(v / most) * 100}%"></i></div><b>${num(v)}<small>${num((v / whole_) * 100)}%</small></b></li>`;
+    const bar = (a: string, v: number) => `<li><span>${esc(a)}</span><div><i style="width:${(v / most) * 100}%"></i></div><b>${num(v)}<small>${t('percent', { n: num((v / whole_) * 100) })}</small></b></li>`;
     return { tools: seg(), body: `<div class="filters"><div class="chips"><button data-store="" aria-pressed="${!see.store}">${t('allStores')}</button>${stores.map((x) => `<button data-store="${x}" aria-pressed="${see.store === x}">${storeName(x)}</button>`).join('')}</div>
 <select id="country" aria-label="${t('countries')}"><option value="">${t('allCountries')}</option>${all.map((x) => `<option value="${esc(x.country)}" ${see.country === x.country ? 'selected' : ''}>${esc(place(x.country))}</option>`).join('')}</select><label><button class="switch" role="switch" aria-checked="${see.previous}" id="previous" aria-label="${t('previous')}"></button>${t('previous')}</label></div>
 ${w ? `<div class="stats"><div><span>${t('total')}</span><strong>${num(total(w.now))}</strong><i>${before === null ? '' : t('before', { n: see.span, m: num(before) })}</i></div><div><span>${t('average')}</span><strong>${num(total(w.now) / see.span, 1)}</strong><i>${t('best', { n: Math.max(...daily) })}</i></div><div><span>${t('lastIn')}</span><strong>${date(w.last)}</strong><i>${t('lastNote')}</i></div><div><span>${t('countries')}</span><strong>${num(list.length)}</strong></div></div>` : ''}
@@ -156,7 +162,9 @@ ${data.products.some((p) => p.store === 'google-play') ? `<p class="note" style=
   },
   connections() {
     const source = (s: Data['sources'][number]) => { const k = data.kinds.find((x) => x.id === s.connector), own = data.products.filter((p) => p.sourceId === s.id), gap = data.syncs.some((y) => y.trouble === 'missing' && own.some((p) => p.id === y.productId && p.store === y.store)); return `<li><div><b>${esc(k?.name ?? s.connector)}</b><p class="note">${own.map((p) => esc(p.name)).join(', ')}</p></div><div class="line" style="margin:0">${k?.fields.some((f) => f.optional) ? `<button class="btn${gap ? '' : ' soft'}" data-fill="${s.id}">${t(gap ? 'complete' : 'edit')}</button>` : ''}<button class="btn soft" data-drop="${s.id}">${t('disconnect')}</button></div><div class="can">${(k?.capabilities ?? []).map((c) => { const x = data.syncs.find((y) => y.capability === c && own.some((p) => p.id === y.productId && p.store === y.store)), name = t(`${c}_` as Key); return !x ? `<span class="off">${name}</span>` : x.trouble === 'missing' ? `<span class="off">${name}, ${t('capMissing')}</span>` : x.trouble ? `<span class="bad">${name}: ${trouble(x.trouble)}</span>` : `<span>${name}, ${say.ago(x.okAt!, data.now)}</span>`; }).join('')}</div>${s.connector === 'google-play' && data.syncs.some((y) => y.capability === 'installs' && y.trouble === 'permission' && own.some((p) => p.id === y.productId && p.store === y.store)) ? `<p class="note" style="grid-column:1/-1">${t('playRight')}</p>` : ''}</li>`; };
-    return { body: `${data.sources.length ? `<h2>${t('connected')}</h2><ul class="links">${data.sources.map(source).join('')}</ul>` : ''}<h2>${t('connect')}</h2><ul class="links">${data.kinds.map((k) => `<li><div><b>${esc(k.name)}</b><p class="note">${t('needs', { l: k.fields.filter((f) => !f.optional).map((f) => conn(f.label)).join(', ') })}</p></div><button class="btn" data-connect="${k.id}">${t('connect')}</button><div class="can">${k.capabilities.map((c) => `<span class="off">${t(`${c}_` as Key)}</span>`).join('')}</div></li>`).join('')}</ul><p class="note" style="margin-top:18px">${t('readOnly')}</p>` };
+    if (data.demo) return { body: '' };
+    const look = !data.sources.length && madeUp ? `<div class="line" style="margin:0 0 26px"><button class="btn soft" data-demo="on">${t('demoTry')}</button></div>` : '';
+    return { body: `${look}${data.sources.length ? `<h2>${t('connected')}</h2><ul class="links">${data.sources.map(source).join('')}</ul>` : ''}<h2>${t('connect')}</h2><ul class="links">${data.kinds.map((k) => `<li><div><b>${esc(k.name)}</b><p class="note">${t('needs', { l: k.fields.filter((f) => !f.optional).map((f) => conn(f.label)).join(', ') })}</p></div><button class="btn" data-connect="${k.id}">${t('connect')}</button><div class="can">${k.capabilities.map((c) => `<span class="off">${t(`${c}_` as Key)}</span>`).join('')}</div></li>`).join('')}</ul><p class="note" style="margin-top:18px">${t('readOnly')}</p>` };
   },
 };
 
@@ -166,9 +174,10 @@ function render(): void {
   const page = data.sources.length ? see.page : 'connections', waiting = { reviews: reviews(data, see.app).filter((r) => !r.reply).length, versions: tasks(data, see.app).filter((x) => 'line' in x).length } as Partial<Record<Page, number>>, f = freshness(data, see.app), { body, tools } = PAGE[page]();
   el('rail').innerHTML = `<button class="tile all" data-pick="" aria-pressed="${see.app === null}" aria-label="${t('all')}" title="${t('all')}">${icon(ICON.all, 24)}</button>${data.apps.map((a) => `<button class="tile" data-pick="${a.id}" aria-pressed="${see.app === a.id}" aria-label="${esc(a.name)}" title="${esc(a.name)}">${face(a.id)}</button>`).join('')}`;
   const link = (p: Page) => `<a href="#${p}" ${p === page ? 'aria-current="page"' : ''}>${icon(ICON[p], 22)}<span>${t(p)}</span>${waiting[p] ? `<em>${waiting[p]}</em>` : ''}</a>`;
+  document.documentElement.classList.toggle('empty-board', !data.sources.length);
   el('nav').innerHTML = `<header><b>${see.app === null ? t('all') : esc(appName(see.app))}</b><span>${see.app === null ? t('apps', { n: data.apps.length }) : ''}</span></header>${data.sources.length ? PAGES.map(link).join('') : ''}<div class="low">${link('connections')}</div>`;
   el('main').innerHTML = `<div><div class="head"><div class="sign">${icon(ICON[page], 30)}</div><h1>${data.sources.length ? t(page) : t('firstTitle')}</h1>${tools ?? ''}</div>
-<div class="fresh">${data.sources.length ? `<span>${f.oldest ? t('fresh', { t: say.ago(f.oldest, data.now) }) : t('never')}</span><button id="refresh" ${busy ? 'disabled' : ''}>${t(busy ? 'refreshing' : 'refresh')}</button>${f.broken.length && page !== 'connections' ? `<button class="bad" data-page="connections">${t('broken', { n: f.broken.length })}</button>` : ''}` : `<span>${t('firstNote')}</span>`}</div>${body}</div>`;
+<div class="fresh">${data.sources.length ? `<span>${f.oldest ? t('fresh', { t: say.ago(f.oldest, data.now) }) : t('never')}</span><button id="refresh" ${busy ? 'disabled' : ''}>${t(busy ? 'refreshing' : 'refresh')}</button>${f.broken.length && page !== 'connections' ? `<button class="bad" data-page="connections">${t('broken', { n: f.broken.length })}</button>` : ''}` : `<span>${t('firstNote')}</span>`}</div>${data.demo ? `<div class="made"><span>${t('demoNote')}</span><button class="btn" data-demo="off">${t('demoLeave')}</button></div>` : ''}${body}</div>`;
   for (const c of charts) draw(el(c.id), c.input);
 }
 
@@ -249,6 +258,7 @@ document.addEventListener('click', (e) => {
   const b = (e.target as Element).closest<HTMLElement>('button,[data-app],[data-card]'); if (!b) return;
   const v = b.dataset;
   if (b.hasAttribute('data-close')) return el<HTMLDialogElement>('dialog').close();
+  if (v.demo) { (b as HTMLButtonElement).disabled = true; return void demo(v.demo === 'on'); }
   if (v.card) return showCard(v.card);
   if (v.connect) return connect(data.kinds.find((k) => k.id === v.connect)!);
   if (v.drop) return drop(Number(v.drop));
@@ -270,12 +280,15 @@ const route = () => { const h = location.hash.slice(1) as Page; if (h in PAGE) s
 addEventListener('hashchange', () => { route(); render(); el('main').scrollTop = 0; });
 addEventListener('resize', () => { for (const c of charts) draw(el(c.id), c.input); });
 if ('__TAURI__' in globalThis) {
-  document.documentElement.classList.add('shell');
   const desk = await (await import('../desk/shell.ts')).start({ refresh: (force) => void refresh(force), words: Object.fromEntries(MENU.map((k) => [k, t(k)])) });
-  ask = (path, body) => desk.ask(path, body).catch((e) => { console.error(e); throw e instanceof ConnectorError ? e : new Error(t('error')); }); notify = desk.notify;
+  document.documentElement.classList.add('shell', desk.platform);
+  const safe = (f: Ask): Ask => (path, body) => f(path, body).catch((e) => { console.error(e); throw e instanceof ConnectorError ? e : new Error(t('error')); });
+  ask = own = safe(desk.ask); madeUp = async () => safe(await desk.demo()); notify = desk.notify;
 } else setInterval(() => void refresh(false), 5 * 60_000);
 /** Tells the desk that the user is looking, so it knows what "since the last look" means. */
 async function visit(): Promise<void> { const { from } = await ask('/api/look', {}); if (data && from !== data.from) await load(); }
 addEventListener('focus', () => void visit());
+// A phone puts the page to sleep: coming back is the moment to look for news.
+document.addEventListener('visibilitychange', () => { if (!document.hidden && data) void visit().then(() => refresh(false)); });
 // Started in the background is not a look: the focus event says when the user comes.
 route(); if (document.hasFocus()) await visit(); await load(); void refresh(false);

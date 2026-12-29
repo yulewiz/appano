@@ -27,6 +27,6 @@ test('the desktop app carries only what a web page can run, and the native door 
   assert.equal(readFileSync(new URL('../src-tauri/connectors.json', import.meta.url), 'utf8'), list(), 'run npm run build');
 });
 test('every word the native menus ask for is given', () => {
-  const rs = readFileSync(new URL('../src-tauri/src/main.rs', import.meta.url), 'utf8'), asked = [...rs.matchAll(/\bw\("(\w+)"\)|item\("\w+", "(\w+)"\)/g)].map((m) => m[1] ?? m[2]);
+  const rs = readFileSync(new URL('../src-tauri/src/lib.rs', import.meta.url), 'utf8'), asked = [...rs.matchAll(/\bw\("(\w+)"\)|item\("\w+", "(\w+)"\)/g)].map((m) => m[1] ?? m[2]);
   assert.deepEqual([...new Set(asked)].sort(), [...MENU].sort());
 });

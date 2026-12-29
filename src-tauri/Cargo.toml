@@ -6,6 +6,10 @@ license = "MIT"
 edition = "2024"
 rust-version = "1.90"
 
+[lib]
+name = "appano_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
@@ -14,12 +18,12 @@ aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys",
 base64 = "0.22"
 flate2 = "1"
 keyring = { version = "3", features = ["apple-native", "windows-native"] }
-open = "5"
 rusqlite = { version = "0.37", features = ["bundled", "limits"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri = { version = "2", features = ["tray-icon", "image-png"] }
 tauri-plugin-notification = "2"
+tauri-plugin-opener = "2"
 ureq = { version = "3", default-features = false, features = ["rustls", "json"] }
 
 # Only for trying the app without hands, see src/peek.rs.

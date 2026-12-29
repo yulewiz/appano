@@ -1,0 +1,13 @@
+#!/bin/sh
+# Builds Appano for the iPhone simulator without asking for the newest simulator system, which `tauri ios build` insists on.
+#   sh tools/ios-sim.sh            prints the path of the .app
+set -e
+cd "$(dirname "$0")/.."
+export PATH="$HOME/.cargo/bin:$PATH" IPHONEOS_DEPLOYMENT_TARGET=17.5
+npm run -s build >&2
+cargo build --manifest-path src-tauri/Cargo.toml --lib --target aarch64-apple-ios-sim --features tauri/custom-protocol >&2
+mkdir -p src-tauri/gen/apple/Externals/arm64/debug
+cp src-tauri/target/aarch64-apple-ios-sim/debug/libappano_lib.a src-tauri/gen/apple/Externals/arm64/debug/libapp.a
+OUT="$PWD/src-tauri/target/ios-sim"
+xcodebuild -quiet -project src-tauri/gen/apple/appano.xcodeproj -scheme appano_iOS -configuration debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$OUT" APPANO_PREBUILT=1 CODE_SIGNING_ALLOWED=NO ARCHS=arm64 build >&2
+ls -d "$OUT"/Build/Products/*/*.app

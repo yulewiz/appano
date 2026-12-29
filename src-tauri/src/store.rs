@@ -28,6 +28,10 @@ impl Store {
         Self::set_up(Connection::open(file).map_err(|e| e.to_string())?)
     }
 
+    pub fn memory() -> Result<Self, String> {
+        Self::set_up(Connection::open_in_memory().map_err(|e| e.to_string())?)
+    }
+
     fn set_up(c: Connection) -> Result<Self, String> {
         c.busy_timeout(Duration::from_secs(5)).map_err(|e| e.to_string())?;
         c.execute_batch("PRAGMA journal_mode = WAL").map_err(|e| e.to_string())?;
@@ -81,7 +85,7 @@ mod tests {
 
     #[test]
     fn a_half_written_batch_is_rolled_back() {
-        let s = Store::set_up(Connection::open_in_memory().unwrap()).unwrap();
+        let s = Store::memory().unwrap();
         s.batch(&list(json!([["CREATE TABLE t(a TEXT NOT NULL, b REAL)"], ["PRAGMA user_version = 3"]]))).unwrap();
         assert!(s.batch(&list(json!([["INSERT INTO t VALUES(?, ?)", "x", 1.5], ["INSERT INTO t VALUES(?, ?)", null, 1]]))).is_err());
         assert_eq!(s.all(&[json!("SELECT * FROM t")]).unwrap().len(), 0);

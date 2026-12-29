@@ -9,6 +9,8 @@ import { DOWNLOAD, type Board } from '../core/views.ts';
 /** The database, and the only way to a store. Secrets go in through `attempt` and never come back out. */
 export interface Desk {
   db: Db;
+  /** Made up apps: nothing is asked from a store. */
+  demo?: boolean;
   saved(s: SourceRow, c: Connector): Promise<Context>;
   /** A connection that is being tried. `keep` puts its secrets in the keychain. */
   attempt(c: Connector, values: Record<string, string>): Promise<{ ctx: Context; keep(id: number): Promise<void> }>;
@@ -22,9 +24,9 @@ export function api(desk: Desk, now = () => new Date()): Ask {
   const turn = <T>(f: () => Promise<T>): Promise<T> => { const mine = last.then(f); last = mine.catch(() => undefined); return mine; };
   const kind = (id: unknown): Connector => { const c = CONNECTORS.find((x) => x.id === id); if (!c) throw new ConnectorError('missing', 'Unknown connector'); return c; };
   const all: Record<string, Ask> = {
-    '/api/board': async () => ({ ...(await board(desk.db, now())), sources: await shown(desk.db), kinds: CONNECTORS.map(({ id, name, fields, steps, capabilities }) => ({ id, name, fields, steps, capabilities })) }),
+    '/api/board': async () => ({ demo: desk.demo ?? false, ...(await board(desk.db, now())), sources: await shown(desk.db), kinds: CONNECTORS.map(({ id, name, fields, steps, capabilities }) => ({ id, name, fields, steps, capabilities })) }),
     '/api/look': () => turn(async () => ({ from: await look(desk.db, now()) })),
-    '/api/sync': (_, body) => turn(async () => sync(desk.db, await live(desk), now, body?.force === true)),
+    '/api/sync': (_, body) => turn(async () => (desk.demo ? { read: 0, trouble: [] } : sync(desk.db, await live(desk), now, body?.force === true))),
     '/api/connect': async (_, body) => {
       const c = kind(body.connector), values = await tried(c, body.values ?? {}), a = await desk.attempt(c, values);
       await probe(c, a.ctx);

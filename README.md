@@ -18,6 +18,8 @@ npm run demo    # made up apps, no key needed
 npm start       # your own apps: http://127.0.0.1:4517
 ```
 
+The iPhone version is on its way, from the same code. `sh tools/ios-sim.sh` builds it for the simulator (Xcode, `brew install xcodegen`, `rustup target add aarch64-apple-ios-sim`). It has a demo mode with made up apps, so it can be looked at without a key.
+
 The database is one file: `~/Library/Application Support/Appano/appano.db` on the Mac, `%APPDATA%\Appano\appano.db` on Windows. Keys are in the system keychain, never in that file.
 
 | Connector | Reads | You need |

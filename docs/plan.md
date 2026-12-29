@@ -26,7 +26,7 @@
 5. Mac signing with a distribution certificate and notarization, Windows signing, updates.
 
 6. "Since you last looked", changed reviews, firsts and records, usual review time (done: `src/core/since.ts`, `firsts.ts`, `card.ts`).
-7. Phone versions with the same code (Tauri 2). iPhone first: Google Play asks a personal account for 12 testers over 14 days, most likely for every new app. A built-in demo mode for reviewers and curious people. Keys: a separate low-right key picked on the phone and kept in its keychain; handing over from the Mac comes later. Background checks run when the system allows, so the app says when it last looked and never promises "instantly". Widget in the second phone version.
+7. Phone versions with the same code (Tauri 2). Done: runs in the iPhone simulator, phone layout, demo mode. Next: keychain on a real iPhone, notifications and a background check in native code, privacy text, TestFlight. iPhone first: Google Play asks a personal account for 12 testers over 14 days, most likely for every new app. A built-in demo mode for reviewers and curious people. Keys: a separate low-right key picked on the phone and kept in its keychain; handing over from the Mac comes later. Background checks run when the system allows, so the app says when it last looked and never promises "instantly". Widget in the second phone version.
 
 Later: revenue (RevenueCat, Stripe), your own numbers (JSON address, SQL), crashes (Sentry), posts, site, viewing from the phone.
 Not planned: publishing apps from Appano, answering reviews automatically, an account.
