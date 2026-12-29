@@ -57,11 +57,8 @@ fn door_try(door: Doors, connector: String, values: Values) -> Result<u64, Troub
 }
 
 #[tauri::command(async)]
-fn door_keep(door: Doors, waiting: State<Waiting>, attempt: u64, source: i64) -> Result<(), Trouble> {
-    door.keep(attempt, source)?;
-    // A hand-over file waits until something in it was kept: without a network the code can simply be tried again.
-    if let Ok(mut w) = waiting.0.lock() { *w = None; }
-    Ok(())
+fn door_keep(door: Doors, attempt: u64, source: i64) -> Result<(), Trouble> {
+    door.keep(attempt, source)
 }
 
 #[tauri::command(async)]
@@ -82,7 +79,7 @@ async fn door_get(door: Doors<'_>, source: Option<i64>, attempt: Option<u64>, ur
 
 /// A hand-over file that was opened with Appano and waits for its code.
 #[derive(Default)]
-struct Waiting(Mutex<Option<Vec<u8>>>);
+struct Waiting(Mutex<Option<Vec<u8>>>, Mutex<Vec<u8>>);
 
 #[cfg(target_os = "macos")]
 fn hand_file(app: &AppHandle) -> Option<PathBuf> {
@@ -160,12 +157,21 @@ fn hand_waiting(_app: AppHandle, waiting: State<Waiting>) -> bool {
     waiting.0.lock().is_ok_and(|w| w.is_some())
 }
 
+/// A hand-over file waits until everything in it was kept or the user has had enough: without a network the code can simply
+/// be tried again.
+#[tauri::command]
+fn hand_done(waiting: State<Waiting>) {
+    // Only the file that was opened: a new one may have come while its connections were being tried.
+    if let (Ok(mut w), Ok(opened)) = (waiting.0.lock(), waiting.1.lock()) && w.as_ref() == Some(&*opened) { *w = None; }
+}
+
 /// Opens the waiting file, or the one the user picked in the window (`file`, base64).
 #[tauri::command]
 async fn hand_in(door: Doors<'_>, waiting: State<'_, Waiting>, code: String, file: Option<String>) -> Result<Vec<Received>, Trouble> {
     use base64::{Engine, engine::general_purpose::STANDARD};
     let bytes = match file { Some(f) => STANDARD.decode(f).ok(), None => waiting.0.lock().ok().and_then(|w| w.clone()) };
     let bytes = bytes.ok_or(Trouble { trouble: "missing", message: "There is no file from another device".into() })?;
+    if let Ok(mut o) = waiting.1.lock() { o.clone_from(&bytes); }
     let door = door.inner().clone();
     tauri::async_runtime::spawn_blocking(move || door.hand_in(&bytes, &code)).await.map_err(|_| Trouble { trouble: "auth", message: "The code does not fit this file".into() })?
 }
@@ -288,7 +294,7 @@ pub fn run() {
     let app = app.plugin(tauri_plugin_notification::init());
     let app = app
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![db_all, db_batch, door_try, door_keep, door_open, door_forget, door_get, open_page, platform, notify, ring, menus, hand_over, hand_send, hand_show, hand_waiting, hand_in])
+        .invoke_handler(tauri::generate_handler![db_all, db_batch, door_try, door_keep, door_open, door_forget, door_get, open_page, platform, notify, ring, menus, hand_over, hand_send, hand_show, hand_waiting, hand_in, hand_done])
         .setup(|app| {
             app.manage(Stores { own: Store::open(&data_file(app.handle())?)?, demo: Store::memory()? });
             app.manage(Arc::new(Door::new()));

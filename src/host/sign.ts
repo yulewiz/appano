@@ -1,5 +1,5 @@
 import { ConnectorError, type Connector } from '../core/types.ts';
-import type { Signer } from './context.ts';
+import { pause, type Signer } from './context.ts';
 
 const b64 = (x: string | ArrayBuffer | Uint8Array) => btoa(String.fromCharCode(...(typeof x === 'string' ? new TextEncoder().encode(x) : new Uint8Array(x)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const pem = (t: string) => { const m = /-----BEGIN PRIVATE KEY-----([\s\S]+?)-----END PRIVATE KEY-----/.exec(t); if (!m) throw new ConnectorError('auth', 'This is not a private key file'); return Uint8Array.from(atob(m[1].replace(/\s/g, '')), (c) => c.charCodeAt(0)); };
@@ -27,6 +27,7 @@ export function signer(doFetch: typeof fetch = fetch, now: () => number = Date.n
         // The address inside the file is not trusted: a doctored file could send the signed token elsewhere.
         const aud = 'https://oauth2.googleapis.com/token', assertion = await jwt({ kid: j.private_key_id }, { iss: j.client_email, scope: a.scopes.join(' '), aud, iat: s, exp: s + 3600 }, j.private_key ?? '', 'RS256');
         const r = await doFetch(aud, { method: 'POST', body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion }) }), d: any = await r.json().catch(() => ({}));
+        if (r.status === 429 || r.status >= 500) throw new ConnectorError(r.status === 429 ? 'quota' : 'network', 'Google did not answer', pause(r.headers.get('retry-after')));
         if (!d.access_token) throw new ConnectorError('auth', 'Google did not accept this service account');
         kept = { token: d.access_token, until: now() + 45 * 60e3 };
       }

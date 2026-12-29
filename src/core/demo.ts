@@ -1,5 +1,5 @@
 // Two made up apps, so Appano can be looked at without a key. Nothing here is real and nothing is asked from a store.
-import { addSource, listProducts, saveProduct, saveRows, type Db } from './db.ts';
+import { addSource, listProducts, saveProduct, saveRows, setSourceNote, type Db } from './db.ts';
 import type { Metric, Release, Review, Row } from './types.ts';
 
 const svg = (x: string) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">${x}</svg>`)}`;
@@ -36,4 +36,5 @@ export async function fillDemo(db: Db, now: Date): Promise<void> {
   await db.run('INSERT INTO notes VALUES(?, ?)', 'look.last', at(15).toISOString());
   await db.run("INSERT INTO release_steps VALUES('app-store','1','ios','3.0','live',?)", at(20 * 24).toISOString());
   for (const p of await listProducts(db)) for (const c of ['releases', 'reviews', 'installs']) await db.run('INSERT INTO syncs(store, product_id, capability, tried_at, ok_at, next_at, revision) VALUES(?,?,?,?,?,?,9)', p.store, p.id, c, now.toISOString(), now.toISOString(), '9999');
+  for (const id of [ios, play]) await setSourceNote(db, id, { seen: now.toISOString() });
 }

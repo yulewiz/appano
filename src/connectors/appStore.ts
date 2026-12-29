@@ -1,6 +1,6 @@
 import { ensure } from '../core/errors.ts';
 import { twoLetters } from '../core/places.ts';
-import { ConnectorError, type Connector, type Context, type Metric, type Page, type Product, type Release, type ReleaseState, type Review } from '../core/types.ts';
+import { ConnectorError, type Connector, type Context, type Metric, type Page, type Product, type Release, type ReleaseState, type Reply, type Review } from '../core/types.ts';
 
 const API = 'https://api.appstoreconnect.apple.com';
 
@@ -19,10 +19,20 @@ const FIRST = new Set(['1', '1F', '1T', 'F1', '1E', '1EP', '1EU']), REPEAT = new
 
 const get = async (ctx: Context, path: string, query: Record<string, string>, what: string) => ensure(await ctx.get(API + path, query), what).json();
 
+/** Every page of a list. */
+async function every(ctx: Context, path: string, query: Record<string, string>, what: string): Promise<{ data: any[]; included: any[] }> {
+  const out: { data: any[]; included: any[] } = { data: [], included: [] };
+  for (let url: string | undefined = API + path, q: Record<string, string> | undefined = query; url; q = undefined) {
+    const d: any = ensure(await ctx.get(url, q), what).json();
+    out.data.push(...(d.data ?? [])); out.included.push(...(d.included ?? [])); url = d.links?.next;
+  }
+  return out;
+}
+
 async function releases(ctx: Context, p: Product): Promise<Release[]> {
-  const d = await get(ctx, `/v1/apps/${p.id}/appStoreVersions`, { limit: '50', include: 'appStoreVersionPhasedRelease' }, 'Versions');
-  const phase = new Map((d.included ?? []).map((x: any) => [x.id, x.attributes]));
-  const rows: Release[] = (d.data ?? []).map((v: any) => {
+  const d = await every(ctx, `/v1/apps/${p.id}/appStoreVersions`, { limit: '50', include: 'appStoreVersionPhasedRelease' }, 'Versions');
+  const phase = new Map(d.included.map((x: any) => [x.id, x.attributes]));
+  const rows: Release[] = d.data.map((v: any) => {
     const a = v.attributes, ph: any = phase.get(v.relationships?.appStoreVersionPhasedRelease?.data?.id), state = STATE[a.appVersionState] ?? 'unknown';
     const row: Release = { type: 'release', store: 'app-store', productId: p.id, version: a.versionString, platform: String(a.platform ?? '').toLowerCase(), state, raw: a.appVersionState ?? '', createdAt: a.createdDate };
     if (state === 'live') {
@@ -63,7 +73,7 @@ async function reviews(ctx: Context, p: Product, since: string): Promise<Review[
 export function parseSales(tsv: string, appId: string, day: string): Metric[] {
   const [head, ...lines] = tsv.trim().split('\n').map((l) => l.replace(/\r$/, '').split('\t')), col = (n: string) => head.indexOf(n);
   const id = col('Apple Identifier'), kind = col('Product Type Identifier'), units = col('Units'), place = col('Country Code'), version = col('Version');
-  if (id < 0 || kind < 0 || units < 0 || place < 0) throw new ConnectorError('schema', 'Sales report: columns changed');
+  if (id < 0 || kind < 0 || units < 0 || place < 0 || version < 0) throw new ConnectorError('schema', 'Sales report: columns changed');
   const sum = new Map<string, number>();
   const add = (name: string, dim: string, x: string, n: number) => { const k = `${name}|${dim}|${x}`; sum.set(k, (sum.get(k) ?? 0) + n); }, ofVersion = (name: string, l: string[], n: number) => { if (l[version]?.trim()) add(name, 'version', l[version].trim(), n); };
   for (const l of lines) {
@@ -84,6 +94,9 @@ async function page(ctx: Context, p: Product): Promise<Page> {
   return { icon: d.data?.[0]?.attributes?.iconAssetToken?.templateUrl?.replace('{w}', '256').replace('{h}', '256').replace('{f}', 'png') };
 }
 
+/** One file is about every app of the account, so the second app does not ask for it again. */
+const files = new WeakMap<Context, Map<string, Promise<Reply>>>();
+
 async function installs(ctx: Context, p: Product, since: string): Promise<Metric[]> {
   const vendor = ctx.field('vendorNumber');
   if (!vendor) throw new ConnectorError('missing', 'Downloads: the vendor number is not filled in');
@@ -92,20 +105,24 @@ async function installs(ctx: Context, p: Product, since: string): Promise<Metric
   // One file per day: a few at a time, or the first visit takes minutes.
   const one = async (d: Date): Promise<Metric[]> => {
     const day = d.toISOString().slice(0, 10);
-    const r = await ctx.get(`${API}/v1/salesReports`, { 'filter[frequency]': 'DAILY', 'filter[reportType]': 'SALES', 'filter[reportSubType]': 'SUMMARY', 'filter[vendorNumber]': vendor, 'filter[reportDate]': day });
+    const kept = files.get(ctx) ?? new Map<string, Promise<Reply>>(); files.set(ctx, kept);
+    // Kept before the answer is here, so that the same day is never asked for twice. A failed one may be asked for again.
+    const ask = kept.get(day) ?? ctx.get(`${API}/v1/salesReports`, { 'filter[frequency]': 'DAILY', 'filter[reportType]': 'SALES', 'filter[reportSubType]': 'SUMMARY', 'filter[vendorNumber]': vendor, 'filter[reportDate]': day }); kept.set(day, ask);
+    let r: Reply; try { r = await ask; } catch (e) { kept.delete(day); throw e; }
+    if (r.status !== 200 && r.status !== 404) kept.delete(day);
     // 404 means "nothing sold" or "not ready yet". A report is ready within a few days, so an older 404 is a real zero.
     const late = r.status === 404 && end.getTime() - d.getTime() < 3 * 864e5;
     if (late) return [];
     const rows = r.status === 404 ? [] : parseSales(ensure(r, 'Downloads').text(), p.id, day);
     // A day with updates but without a download is a real zero too.
-    return rows.some((m) => m.name === 'installs.first') ? rows : [...rows, { type: 'metric', store: 'app-store', productId: p.id, day, name: 'installs.first', value: 0, complete: true }];
+    return rows.some((m) => m.name === 'installs.first') ? rows : [...rows, { type: 'metric', store: 'app-store', productId: p.id, day, name: 'installs.first', value: 0, complete: r.status !== 404 }];
   };
   for (let i = 0; i < days.length; i += 6) out.push(...(await Promise.all(days.slice(i, i + 6).map(one))));
   return out.flat();
 }
 
 export const appStore: Connector = {
-  id: 'app-store-connect', name: 'App Store Connect', hosts: ['api.appstoreconnect.apple.com'], open: ['itunes.apple.com', ...[1, 2, 3, 4, 5].map((n) => `is${n}-ssl.mzstatic.com`)], page, revision: 1, allReviews: true,
+  id: 'app-store-connect', name: 'App Store Connect', hosts: ['api.appstoreconnect.apple.com'], open: ['itunes.apple.com', ...[1, 2, 3, 4, 5].map((n) => `is${n}-ssl.mzstatic.com`)], page, revision: 2, allReviews: true,
   auth: { type: 'app-store-connect', keyId: 'keyId', issuerId: 'issuerId', privateKey: 'privateKey' },
   fields: [
     { key: 'privateKey', label: 'API key file (.p8)', kind: 'file', secret: true },
@@ -116,11 +133,11 @@ export const appStore: Connector = {
   steps: ['In App Store Connect open Users and Access, then Integrations.', 'Create a new API key. For downloads it needs a role that can see sales reports.', 'Drop the .p8 file here and paste the two IDs.', 'For downloads, add your vendor number.'],
   capabilities: ['releases', 'reviews', 'installs'], everyMinutes: 60, historyDays: 365,
   async products(ctx) {
-    const d = await get(ctx, '/v1/apps', { limit: '200', 'fields[apps]': 'name,bundleId' }, 'Apps');
-    return (d.data ?? []).map((a: any) => ({ store: 'app-store', id: a.id, name: a.attributes.name, platform: 'ios', bundle: a.attributes.bundleId }));
+    const d = await every(ctx, '/v1/apps', { limit: '200', 'fields[apps]': 'name,bundleId' }, 'Apps');
+    return d.data.map((a: any) => ({ store: 'app-store', id: a.id, name: a.attributes.name, platform: 'ios', bundle: a.attributes.bundleId }));
   },
-  // Only an Admin key may see the people of the team.
-  async strong(ctx) { return (await ctx.get(`${API}/v1/users`, { limit: '1' })).status === 200; },
+  // Only an Admin key may see the people of the team. Any other answer than yes or no is no answer.
+  async strong(ctx) { const r = await ctx.get(`${API}/v1/users`, { limit: '1' }); return r.status === 403 ? false : ensure(r, 'Team').status === 200; },
   async read(ctx, capability, product, since) {
     if (capability === 'releases') return releases(ctx, product);
     if (capability === 'reviews') return reviews(ctx, product, since);

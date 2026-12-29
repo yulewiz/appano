@@ -69,3 +69,4 @@ table:is(.tb-now,.tb-old,.tb-apps){display:block;border-top:2px solid var(--ink)
 .tb-old tr{grid-template-columns:auto auto minmax(0,1fr) auto}.tb-old td:nth-child(1){grid-area:1/1/2/4}.tb-old td:nth-child(5){grid-area:1/4/3/5}.tb-old .state{font-weight:600;font-size:14px}.tb-old td:nth-child(3):empty{display:none}
 .tb-apps tr{grid-template-columns:minmax(0,1fr) auto}.tb-apps td:nth-child(3){text-align:end}.tb-apps td:nth-child(2){grid-area:2/1/3/3;padding:8px 0 0 56px;display:grid;gap:4px}.tb-apps .way{display:flex;gap:10px}.tb-apps td:nth-child(3) b:before{content:"↓ "}.tb-apps td:nth-child(2) small{display:inline}.tb-apps td.wide{display:none}
 }
+.split .btn{white-space:normal;text-align:center}

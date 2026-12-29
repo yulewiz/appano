@@ -19,8 +19,10 @@ export function since(b: Board, appId: number | null): Since | null {
   if (!b.from) return null;
   const from = b.from, app = (x: { store: string; productId: string }): number | null => { const p = b.products.find((y) => y.store === x.store && y.id === x.productId); return p && (appId === null || p.appId === appId) ? p.appId : null; };
   const mine = <T extends { store: string; productId: string }>(list: T[], at: (x: T) => string | null | undefined): (T & { appId: number })[] => list.flatMap((x) => { const a = app(x), t = at(x); return a !== null && t && t > from ? [{ ...x, appId: a }] : []; });
-  const by = new Map<string, Since['downloads'][number]>();
-  for (const m of mine(b.metrics.filter((x) => DOWNLOAD.has(x.name)), (x) => x.seenAt)) {
+  // What each day grew by in the end: a report that went down and up again brought nothing.
+  const grew = new Map<string, Board['arrivals'][number] & { appId: number }>(), by = new Map<string, Since['downloads'][number]>();
+  for (const m of mine(b.arrivals.filter((x) => DOWNLOAD.has(x.name)), (x) => x.at)) { const k = [m.store, m.productId, m.day, m.name].join('\n'); grew.set(k, { ...m, value: m.value + (grew.get(k)?.value ?? 0) }); }
+  for (const m of grew.values()) if (m.value > 0) {
     const k = `${m.appId}\n${m.store}`, d = by.get(k) ?? { appId: m.appId, store: m.store, value: 0, first: m.day, last: m.day };
     by.set(k, { ...d, value: d.value + m.value, first: m.day < d.first ? m.day : d.first, last: m.day > d.last ? m.day : d.last });
   }

@@ -5,6 +5,7 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { migrate, type Db } from '../core/db.ts';
+import { ConnectorError } from '../core/types.ts';
 import { context } from '../host/context.ts';
 import { signer } from '../host/sign.ts';
 import type { Desk } from './api.ts';
@@ -40,7 +41,7 @@ export const keychain: Vault = {
 export const memory = (): Vault => { const m = new Map<string, string>(); return { async put(n, v) { m.set(n, v); }, async get(n) { const v = m.get(n); if (v === undefined) throw new Error('No such secret'); return v; }, async drop(n) { m.delete(n); } }; };
 
 /** A stored field that starts with @ is a path: the file stays where it is and is read when needed. */
-export const fromFile = (path: string): string => readFileSync(path.slice(1).replace(/^~/, homedir()), 'utf8');
+export const fromFile = (path: string): string => { try { return readFileSync(path.slice(1).replace(/^~/, homedir()), 'utf8'); } catch { throw new ConnectorError('auth', 'The key could not be read'); } };
 
 export const nodeDesk = (db: Db, vault: Vault): Desk => ({
   db,

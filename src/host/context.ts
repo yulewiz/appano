@@ -10,7 +10,9 @@ export const fields = (c: Connector, values: Record<string, string>) => (key: st
   if (c.fields.some((f) => f.secret && f.key === key)) throw new Error(`${c.id} asked for the secret field ${key}`);
   return values[key]?.trim() || undefined;
 };
-export const reply = (name: string, status: number, text: string): Reply => ({ status, text: () => text, json() { try { return JSON.parse(text); } catch { throw new ConnectorError('schema', `${name}: the answer is not JSON`); } } });
+/** Retry-After is a number of seconds or a date. A day is the most we wait. */
+export const pause = (x: string | null | undefined, now = Date.now()): number | undefined => { const s = !x ? NaN : /^\d+$/.test(x.trim()) ? Number(x) : (Date.parse(x) - now) / 1000; return s > 0 ? Math.min(86_400, Math.ceil(s)) : undefined; };
+export const reply = (name: string, status: number, text: string, after?: string | null): Reply => ({ status, after: pause(after), text: () => text, json() { try { return JSON.parse(text); } catch { throw new ConnectorError('schema', `${name}: the answer is not JSON`); } } });
 
 /** The only door from a connector to the network: https, GET, listed hosts, no redirects to anywhere else. */
 export function context(o: HostOptions): Context {
@@ -33,7 +35,7 @@ export function context(o: HostOptions): Context {
       if (body[0] === 0x1f && body[1] === 0x8b) body = new Uint8Array(await new Response(new Blob([body as BlobPart]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
       // Google Play writes its report files in UTF-16.
       const text = new TextDecoder(body[0] === 0xff && body[1] === 0xfe ? 'utf-16le' : 'utf-8').decode(body);
-      return reply(o.connector.name, r.status, text);
+      return reply(o.connector.name, r.status, text, r.headers.get('retry-after'));
     },
   };
 }

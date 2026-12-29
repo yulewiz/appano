@@ -47,27 +47,35 @@ const cells = (l: string): string[] => [...l.matchAll(/(?:^|,)(?:"((?:[^"]|"")*)
 export function parseInstalls(csv: string, id: string, since: string): Metric[] {
   const [head, ...lines] = csv.trim().split(/\r?\n/).map(cells), col = (n: string) => head.indexOf(n), day = col('Date'), place = col('Country'), n = col('Daily User Installs');
   if (day < 0 || place < 0 || n < 0) throw new ConnectorError('schema', 'Installs report: columns changed');
-  return lines.filter((l) => l[day] >= since).map((l) => ({ type: 'metric', store: 'google-play', productId: id, day: l[day], name: 'installs.users', value: Number(l[n]) || 0, dims: { country: l[place] || '?' }, complete: true }));
+  return lines.filter((l) => l[day] >= since).map((l) => row(id, l[day], Number(l[n]) || 0, { country: l[place] || '?' }));
+}
+const row = (productId: string, day: string, value: number, dims?: Record<string, string>): Metric => ({ type: 'metric', store: 'google-play', productId, day, name: 'installs.users', value, ...(dims ? { dims } : {}), complete: true });
+/** A day without a line, after the first one and before the last one, is a real zero. Only in months whose file is there. */
+export function zeros(rows: Metric[], id: string, since: string, months: Set<string>): Metric[] {
+  const there = new Set(rows.map((m) => m.day)), all = [...there].sort(), out: Metric[] = [];
+  for (let d = Date.parse(all[0]); d < Date.parse(all.at(-1)!); d += 864e5) { const x = new Date(d).toISOString().slice(0, 10); if (x >= since && !there.has(x) && months.has(x.slice(0, 7))) out.push(row(id, x, 0)); }
+  return [...rows.filter((m) => m.day >= since), ...out];
 }
 
 /** Files for each month from `since` until today. Play posts them 3 to 7 days late, so the newest month may not be there yet. */
 async function installs(ctx: Context, p: Product, since: string): Promise<Metric[]> {
   const bucket = /^(?:gs:\/\/)?([a-z0-9._-]+)/i.exec(ctx.field('reports') ?? '')?.[1];
   if (!bucket) throw new ConnectorError('missing', 'Downloads: the report address is not filled in');
-  const out: Metric[] = [], end = ctx.now().toISOString().slice(0, 7);
+  const out: Metric[] = [], months = new Set<string>(), end = ctx.now().toISOString().slice(0, 7);
   for (let m = since.slice(0, 7); m <= end; m = new Date(Date.UTC(+m.slice(0, 4), +m.slice(5), 1)).toISOString().slice(0, 7)) {
     const r = await ctx.get(`https://storage.googleapis.com/storage/v1/b/${bucket}/o/${encodeURIComponent(`stats/installs/installs_${p.id}_${m.replace('-', '')}_country.csv`)}`, { alt: 'media' });
     if (r.status === 404) continue;
-    out.push(...parseInstalls(ensure(r, 'Downloads').text(), p.id, since));
+    out.push(...parseInstalls(ensure(r, 'Downloads').text(), p.id, '')); months.add(m);
   }
-  return out;
+  return zeros(out, p.id, since, months);
 }
 
 /** Play has no address for it that only reads, so it comes from the public store page. */
 async function page(ctx: Context, p: Product): Promise<Page> {
-  const html = ensure(await ctx.get('https://play.google.com/store/apps/details', { id: p.id, hl: 'en' }), 'Store page').text();
+  // The page is about the version everyone gets, not about the one testers get.
+  const everyone = (ctx.field('track') || 'production') === 'production', html = ensure(await ctx.get('https://play.google.com/store/apps/details', { id: p.id, hl: 'en' }), 'Store page').text();
   const day = Date.parse(`${/Updated on<\/div><div[^>]*>([^<]+)</.exec(html)?.[1]} UTC`);
-  return { icon: /<meta property="og:image" content="(https:\/\/play-lh\.googleusercontent\.com\/[\w-]+)/.exec(html)?.[1].concat('=s256'), ...(Number.isNaN(day) ? {} : { releasedAt: new Date(day).toISOString().slice(0, 10) }) };
+  return { icon: /<meta property="og:image" content="(https:\/\/play-lh\.googleusercontent\.com\/[\w-]+)/.exec(html)?.[1].concat('=s256'), ...(Number.isNaN(day) || !everyone ? {} : { releasedAt: new Date(day).toISOString().slice(0, 10) }) };
 }
 
 export const googlePlay: Connector = {
@@ -80,7 +88,7 @@ export const googlePlay: Connector = {
     { key: 'reports', label: 'Report address', kind: 'text', secret: false, optional: true, help: 'Only for downloads. Play Console, Play apps reports, Statistics, Copy Cloud Storage URI.' },
   ],
   steps: ['In Google Cloud create a service account and download its JSON key.', 'In Play Console invite that account under Users and permissions.', 'Drop the JSON file here and type your package name.', 'For downloads, give the account "View app information" for all apps and paste the report address.'],
-  capabilities: ['releases', 'reviews', 'installs'], everyMinutes: 60, historyDays: 7,
+  capabilities: ['releases', 'reviews', 'installs'], everyMinutes: 60, historyDays: 365, correctsDays: 35, revision: 1,
   async products(ctx) {
     const id = ctx.field('packageName');
     if (!id) throw new ConnectorError('missing', 'The package name is not filled in');

@@ -12,10 +12,12 @@ mod kept {
     use super::*;
     use security_framework::{access_control::{ProtectionMode, SecAccessControl}, passwords::{PasswordOptions, delete_generic_password, generic_password, set_generic_password_options}};
     pub fn put(source: i64, field: &str, value: &str) -> Option<()> {
-        // An old one would keep its old protection.
-        drop(source, field);
         let mut o = PasswordOptions::new_generic_password(SERVICE, &name(source, field));
-        o.set_access_control(SecAccessControl::create_with_protection(Some(ProtectionMode::AccessibleAfterFirstUnlockThisDeviceOnly), 0).ok()?);
+        // One that is there keeps its protection and only gets the new words, in one step: when that is refused the old key
+        // still works. So nothing is ever deleted first.
+        if get(source, field).is_none() {
+            o.set_access_control(SecAccessControl::create_with_protection(Some(ProtectionMode::AccessibleAfterFirstUnlockThisDeviceOnly), 0).ok()?);
+        }
         set_generic_password_options(value.as_bytes(), o).ok()
     }
     pub fn get(source: i64, field: &str) -> Option<String> {

@@ -25,7 +25,8 @@ export interface Review { type: 'review'; store: string; productId: string; id: 
 export interface Metric { type: 'metric'; store: string; productId: string; day: string; name: string; value: number; dims?: Record<string, string>; complete: boolean }
 export type Row = Release | Review | Metric;
 
-export type Trouble = 'auth' | 'permission' | 'quota' | 'network' | 'missing' | 'schema';
+/** `missing`: an optional field is not filled in, which is no failure. `absent`: the store does not know what was filled in. */
+export type Trouble = 'auth' | 'permission' | 'quota' | 'network' | 'missing' | 'absent' | 'schema';
 export class ConnectorError extends Error {
   trouble: Trouble; retryAfter?: number;
   constructor(trouble: Trouble, message: string, retryAfter?: number) { super(message); this.name = 'ConnectorError'; this.trouble = trouble; this.retryAfter = retryAfter; }
@@ -34,7 +35,8 @@ export class ConnectorError extends Error {
 /** `version` is left out when the page does not say it. `releasedAt` is a day or a full time. */
 export interface Page { icon?: string; version?: string; releasedAt?: string }
 /** The text of a picture is a data: address, ready to be shown. */
-export interface Reply { status: number; json(): any; text(): string }
+/** `after`: how many seconds the store wants to be left alone. */
+export interface Reply { status: number; after?: number; json(): any; text(): string }
 export interface Context {
   /** GET only: a connector cannot change anything in the user's account. */
   get(url: string, query?: Record<string, string>): Promise<Reply>;
@@ -56,6 +58,8 @@ export interface Connector {
   allReviews?: boolean;
   /** How often it makes sense to ask, and how far back the source goes. */
   everyMinutes: number; historyDays: number | null;
+  /** How many days back a store still corrects its reports, 3 when it is not said. */
+  correctsDays?: number;
   products(ctx: Context): Promise<Product[]>;
   read(ctx: Context, capability: Capability, product: Product, since: string): Promise<Row[]>;
   /** What the public store page says: address of the icon (about 256 pixels) and when the version people get now came out. */

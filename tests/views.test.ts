@@ -10,24 +10,25 @@ import { api } from '../src/desk/api.ts';
 import { serve } from '../src/desk/server.ts';
 import { addSource, listSources } from '../src/core/db.ts';
 import { CONNECTOR_TR, LANGS, speaker } from '../src/window/text.ts';
+import { whole } from './helpers.ts';
 
 const NOW = '2026-12-25T09:00:00Z', prod = (store: string, id: string, appId: number) => ({ store, id, appId, sourceId: 1, name: id, platform: 'x' });
 const m = (store: string, productId: string, day: string, value: number, country = 'TR', name = 'installs.first') => ({ type: 'metric' as const, store, productId, day, name, value, dims: { country }, complete: true });
 const r = (store: string, productId: string, version: string, state: Release['state']) => ({ type: 'release' as const, store, productId, platform: 'x', version, state, raw: '', seenAt: NOW });
-const board = (x: Partial<Board>): Board => ({ now: NOW, apps: [{ id: 1, name: 'A' }, { id: 2, name: 'B' }], sources: [], products: [prod('s', 'a', 1), prod('s', 'b', 2)], releases: [], steps: [], reviews: [], changes: [], history: { days: [], places: [] }, from: null, metrics: [], syncs: [], ...x });
+const board = (x: Partial<Board>): Board => whole({ now: NOW, apps: [{ id: 1, name: 'A' }, { id: 2, name: 'B' }], sources: [], products: [prod('s', 'a', 1), prod('s', 'b', 2)], releases: [], steps: [], reviews: [], changes: [], history: { days: [], places: [] }, from: null, metrics: [], syncs: [], ...x });
 
 test('a day the store has not given is empty, a day without downloads is zero', () => {
   const b = board({ metrics: [m('s', 'a', '2026-12-20', 4), m('s', 'a', '2026-12-22', 2)] });
   assert.deepEqual(downloads(b, 1, days('2026-12-24', 6))[0].values, [null, 4, 0, 2, null, null]);
 });
-test('with two apps the total ends where the slower one ends', () => {
+test('an app that is slower does not hide the days of the other one, they are only not whole yet', () => {
   const b = board({ metrics: [m('s', 'a', '2026-12-20', 4), m('s', 'a', '2026-12-21', 4), m('s', 'b', '2026-12-20', 1)] });
-  assert.deepEqual(downloads(b, null, days('2026-12-21', 2))[0].values, [5, null]);
+  assert.deepEqual(downloads(b, null, days('2026-12-21', 2))[0].values, [5, 4]); assert.deepEqual(downloads(b, null, []).map((s) => [s.last, s.whole]), [['2026-12-21', '2026-12-20']]);
 });
 test('the stores add up, and a slower store says so', () => {
   const b = board({ products: [prod('app-store', 'a', 1), prod('google-play', 'g', 1)], metrics: [m('app-store', 'a', '2026-12-14', 10), m('app-store', 'a', '2026-12-25', 91), m('app-store', 'a', '2026-12-26', 3), m('app-store', 'a', '2026-12-27', 3), m('google-play', 'g', '2026-12-14', 1), m('google-play', 'g', '2026-12-25', 5)] });
   const all = period(b, 1, 7)!, apple = period(b, 1, 7, 'app-store')!, play = period(b, 1, 7, 'google-play')!;
-  assert.deepEqual([all.total, apple.total, play.total], [102, 97, 5]); assert.equal(all.total, apple.total + play.total);
+  assert.deepEqual([all.total, apple.total, play.total], [102, 97, 5]); assert.equal(all.total, apple.total! + play.total!);
   assert.deepEqual([all.days, play.days], [apple.days, apple.days]); assert.deepEqual([all.last, all.late], ['2026-12-27', [{ store: 'google-play', last: '2026-12-25' }]]); assert.deepEqual([play.last, play.late], ['2026-12-25', []]);
   // Play has given five of the seven days, so it is compared with the same five of the week before.
   assert.deepEqual([all.earlier, apple.earlier, play.earlier], [11, 10, 1]);
@@ -60,7 +61,7 @@ test('connections from another device: tried first, kept once, a key that fails 
   const db = await openDb(':memory:'), kept: number[] = [], play = CONNECTORS.find((c) => c.id === 'google-play')!;
   let status = 200; const ctx: any = { now: () => new Date(NOW), field: (k: string) => ({ packageName: 'a.b' })[k], get: async () => ({ status, text: () => '{}', json: () => ({}) }) };
   const ask = api({ ...nodeDesk(db, memory()), handIn: async (code) => { assert.equal(code, 'X'); return [{ connector: play, fields: { packageName: 'a.b' }, ctx, keep: async (id) => { kept.push(id); } }]; } });
-  assert.deepEqual(await ask('/api/hand-in', { code: 'X' }), { kept: 1 }); assert.deepEqual(await ask('/api/hand-in', { code: 'X' }), { kept: 1 });
+  assert.deepEqual(await ask('/api/hand-in', { code: 'X' }), { kept: 1, failed: [] }); assert.deepEqual(await ask('/api/hand-in', { code: 'X' }), { kept: 1, failed: [] });
   assert.equal((await listSources(db)).length, 1, 'the same connection only renews its key'); assert.deepEqual(kept, [1, 1]);
   status = 401; await assert.rejects(ask('/api/hand-in', { code: 'X' }), /not accepted/); assert.equal(kept.length, 2);
   await assert.rejects(api(nodeDesk(db, memory()))('/api/hand-over', {}), /Only a Mac/);

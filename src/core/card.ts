@@ -42,6 +42,9 @@ export interface Card {
   few: boolean;
 }
 
+/** Before that moment, or before that day of the store when only the day is known. */
+const earlier = (at: string, than: string): boolean => (than.length === 10 ? storeDay(at) < than : Date.parse(at) < Date.parse(than));
+
 export function card(b: Board, line: VersionLine): Card {
   const { release: r, product, app } = line, out = released(b, r), same = (x: { store: string; productId: string }) => x.store === r.store && x.productId === r.productId;
   const steps = b.steps.filter((s) => same(s) && s.platform === r.platform && s.version === r.version), at = (...states: string[]) => steps.filter((s) => states.includes(s.state)).map((s) => s.at).sort()[0];
@@ -55,7 +58,7 @@ export function card(b: Board, line: VersionLine): Card {
   const next = others.filter(({ l, d }) => same(l.release) && l.release.platform === r.platform && byVersion(l.release.version, r.version) > 0 && d.day >= out.day).map(({ d }) => d.at ?? d.day).sort()[0], from = out.at ?? out.day;
   return {
     ...base, n, after: sum(post.slice(0, n)), before: n && pre.every((v) => v !== null) ? sum(pre) : null, daily: span.map((day, i) => ({ day, value: values[i] })),
-    reviews: b.reviews.filter((x) => same(x) && Date.parse(x.at) >= Date.parse(from) && (!next || Date.parse(x.at) < Date.parse(next))),
+    reviews: b.reviews.filter((x) => same(x) && !earlier(x.at, from) && (!next || earlier(x.at, next))),
     near: others.filter(({ l, d }) => Math.abs(Date.parse(d.day) - Date.parse(out.day)) <= 7 * 864e5 && l.release.version !== r.version).map(({ l, d }) => ({ version: l.release.version, store: l.release.store, day: d.day })).sort((x, y) => x.day.localeCompare(y.day)),
     few: n > 0 && (sum(post.slice(0, n)) + sum(pre)) / (2 * n) < 12,
   };

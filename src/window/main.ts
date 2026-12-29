@@ -3,6 +3,7 @@
 import { moments, type Moment } from '../core/firsts.ts';
 import { news } from '../core/news.ts';
 import { since } from '../core/since.ts';
+import type { Report } from '../core/sync.ts';
 import { ConnectorError, type Field } from '../core/types.ts';
 import type { Ask } from '../desk/api.ts';
 import type { Bell } from '../desk/shell.ts';
@@ -15,7 +16,7 @@ import { deskName, STATE_SAID, storeName, teller } from './said.ts';
 import { LANGS, MENU, speaker, type Key, type Lang } from './text.ts';
 
 interface Kind { id: string; name: string; fields: Field[]; steps: string[]; capabilities: string[] }
-type Data = Omit<Board, 'sources'> & { sources: { id: number; connector: string; fields: Record<string, string> }[]; kinds: Kind[]; demo: boolean };
+type Data = Omit<Board, 'sources'> & { sources: (Board['sources'][number] & { fields: Record<string, string> })[]; kinds: Kind[]; demo: boolean };
 type Page = 'today' | 'versions' | 'downloads' | 'reviews' | 'connections';
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T, token = document.querySelector<HTMLMetaElement>('meta[name=appano]')!.content;
@@ -65,15 +66,14 @@ const trouble = (x: string) => t(`e${x[0].toUpperCase()}${x.slice(1)}` as Key);
 const TONE: Record<string, [string, string]> = { preparing: ['--grey', 'wait'], submitted: ['--a', 'wait'], in_review: ['--a', 'wait'], rejected: ['--bad', 'no'], approved: ['--good', 'wait'], live: ['--good', ''], rolling_out: ['--good', 'wait'], halted: ['--bad', 'no'], replaced: ['--grey', ''], unknown: ['--grey', 'wait'] };
 const state = (s: string) => `<span class="state ${TONE[s][1]}" style="--c:var(${TONE[s][0]})">${t(s as Key)}</span>`;
 
-/** The span ends at the last day a store has given, or yesterday when nothing is in: today is never complete. */
+/** Yesterday: today is never complete. */
 const lastDay = () => shift(dayOf(new Date(data.now)), -1);
-const series = (n = see.span, app = see.app, back = 0): Series[] => downloads(data, app, days(shift(lastDay(), -back), n), see.page === 'downloads' ? see.country : '').filter((s) => see.page !== 'downloads' || !see.store || s.store === see.store);
 
 function chart(id: string, s: Series[], before?: (number | null)[]): string {
   const marks = releaseDays(data, see.app).filter((m) => !see.store || see.page !== 'downloads' || m.store === see.store).map((m) => ({ day: m.day, label: `${m.label}, ${storeName(m.store)}`, key: keyOf(m.line) }));
   charts.push({ id, input: { series: s, names: s.map((x) => storeName(x.store)), before, marks, say } });
   return `<div class="legend">${s.map((x) => `<span><i style="background:var(--${inkOf(x.store)})"></i>${esc(storeName(x.store))}</span>`).join('')}${before ? `<span><i class="line" style="background:var(--grey)"></i>${t('previous')}</span>` : ''}${marks.length ? `<span><i class="up"></i>${t('release')}</span>` : ''}</div>
-<div class="chart" id="${id}"><svg role="img" aria-label="${t('total')}"></svg><div class="tip"></div></div>${s.some((x) => x.values.at(-1) === null) ? `<p class="note">${t('chartNote')}</p>` : ''}`;
+<div class="chart" id="${id}"><svg role="img" aria-label="${t('total')}"></svg><div class="tip"></div></div>${s.some((x) => x.whole < x.days.at(-1)!) ? `<p class="note">${t('chartNote')}</p>` : ''}`;
 }
 const mini = (v: number[]) => { const m = Math.max(1, ...v), w = 112 / v.length; return `<svg width="112" height="34" aria-hidden="true">${v.map((x, i) => `<rect x="${i * w}" y="${34 - (x / m) * 32}" width="${w * 0.75}" height="${(x / m) * 32}" rx="1.5" fill="var(--a)"/>`).join('')}</svg>`; };
 /** Why there is no chart: a field is missing, or the stores have simply not given a day yet. */
@@ -104,6 +104,8 @@ function firsts(): string {
   return all.length && start ? `<h2>${t('firsts')}</h2><ul class="firsts">${all.slice(0, 8).map((m) => `<li>${plate(m)}<div><b>${esc(said(m))}</b><span>${data.apps.length > 1 && see.app === null ? `${esc(appName(m.appId))}, ` : ''}${storeName(m.store)}, ${m.kind === 'week' ? range(m.day, shift(m.day, 6)) : date(m.day)}</span></div></li>`).join('')}</ul><p class="note" style="margin-top:10px">${t('firstsFrom', { d: date(start) })}</p>` : '';
 }
 
+/** In the place of a number nobody knows yet. */
+const NONE = '–';
 const PAGE: Record<Page, () => { body: string; tools?: string }> = {
   today() {
     const list = tasks(data, see.app).map((x): [number, string, string, string] => {
@@ -115,9 +117,9 @@ const PAGE: Record<Page, () => { body: string; tools?: string }> = {
     const all = lines(data, null), rows = data.apps.filter((a) => see.app === null || a.id === see.app).map((a) => {
       const way = onTheWay(all.filter((l) => l.app.id === a.id)), w = period(data, a.id, see.span);
       return `<tr data-app="${a.id}"><td><div class="who">${tile(a.id)}<div><b>${esc(a.name)}</b><small>${data.products.filter((p) => p.appId === a.id).map((p) => storeName(p.store)).join(', ')}</small></div></div></td>
-<td>${way.length ? way.map((l) => `<div class="way">${state(l.release.state)}<small>${esc(l.release.version)}, ${storeName(l.product.store)}</small></div>`).join('') : `<span class="note">${t('noWay')}</span>`}</td><td class="n">${w ? `<b>${num(w.total)}</b><small>${range(w.days[0]!, w.days.at(-1)!)}</small>` : `<span class="note">${t('notGiven')}</span>`}</td><td class="wide">${w ? mini(w.days.map((_, i) => sum(w.now.map((s) => s.values[i])))) : ''}</td></tr>`;
+<td>${way.length ? way.map((l) => `<div class="way">${state(l.release.state)}<small>${esc(l.release.version)}, ${storeName(l.product.store)}</small></div>`).join('') : `<span class="note">${t('noWay')}</span>`}</td><td class="n">${w && w.total !== null ? `<b>${num(w.total)}</b><small>${range(w.days[0]!, w.days.at(-1)!)}</small>` : `<span class="note">${t(w ? 'notYet' : 'notGiven')}</span>`}</td><td class="wide">${w ? mini(w.days.map((_, i) => sum(w.now.map((s) => s.values[i])))) : ''}</td></tr>`;
     });
-    const s = series();
+    const s = period(data, see.app, see.span)?.now ?? [];
     return { tools: s.length ? seg() : '', body: `${away()}<h2>${t('waiting')}</h2>${list.length ? `<ul class="rows">${list.map(([a, b, p, k]) => `<li>${a ? tile(a) : `<div class="tile plug" aria-hidden="true">${icon(ICON.connections, 26)}</div>`}<div><b>${esc(b)}</b><p>${esc(p)}</p></div>${k}</li>`).join('')}</ul>` : `<p class="note">${t('nothing')}</p>`}
 <h2>${see.app === null ? t('apps', { n: data.apps.length }) : esc(appName(see.app))}</h2><div class="scroll"><table class="tb-apps"><thead><tr><th>${t('app')}</th><th>${t('onWay')}</th><th class="n">${t('downloads')}</th><th class="wide">${t('days', { n: see.span })}</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>
 <h2>${t('downloads')}</h2>${s.length ? chart('c1', s) : empty(t('noDownloads'), whyEmpty())}` };
@@ -137,17 +139,20 @@ ${old.length ? `<h2>${t('history')}</h2><div class="scroll"><table class="tb-old
     const stores = downloads(data, see.app, [lastDay()]).map((s) => s.store);
     if (!stores.length) return { body: empty(t('noDownloads'), whyEmpty()) };
     if (see.store && !stores.includes(see.store)) see.store = '';
-    const w = period(data, see.app, see.span, see.store, see.country), span = w?.days ?? days(lastDay(), see.span), all = countries(data, see.app, days(lastDay(), 90)), s = series(), daily = w ? w.days.map((_, i) => sum(w.now.map((x) => x.values[i]))) : [];
-    const old = see.previous ? series(see.span, see.app, see.span) : [], list = countries({ ...data, metrics: data.metrics.filter((m) => !see.store || m.store === see.store) }, see.app, span), rest = sum(list.slice(10).map((x) => x.value)), most = Math.max(1, ...list.map((x) => x.value), rest), whole_ = sum(list.map((x) => x.value));
+    // The countries of the longest period on this page, counted back from the same day as the numbers below.
+    const all = countries(data, see.app, period(data, see.app, 90)?.days ?? days(lastDay(), 90), see.store); if (see.country && !all.some((x) => x.country === see.country)) see.country = '';
+    const w = period(data, see.app, see.span, see.store, see.country), span = w?.days ?? days(lastDay(), see.span), s = w?.now ?? [], daily = w ? w.days.map((_, i) => sum(w.now.map((x) => x.values[i]))) : [];
+    const list = countries(data, see.app, span, see.store), rest = sum(list.slice(10).map((x) => x.value)), most = Math.max(1, ...list.map((x) => x.value), rest), whole_ = sum(list.map((x) => x.value));
     const bar = (a: string, v: number) => `<li><span>${esc(a)}</span><div><i style="width:${(v / most) * 100}%"></i></div><b>${num(v)}<small>${t('percent', { n: num((v / whole_) * 100) })}</small></b></li>`;
     return { tools: seg(), body: `<div class="filters"><div class="chips"><button data-store="" aria-pressed="${!see.store}">${t('allStores')}</button>${stores.map((x) => `<button data-store="${x}" aria-pressed="${see.store === x}">${storeName(x)}</button>`).join('')}</div>
 <select id="country" aria-label="${t('countries')}"><option value="">${t('allCountries')}</option>${all.map((x) => `<option value="${esc(x.country)}" ${see.country === x.country ? 'selected' : ''}>${esc(place(x.country))}</option>`).join('')}</select><label><button class="switch" role="switch" aria-checked="${see.previous}" id="previous" aria-label="${t('previous')}"></button>${t('previous')}</label></div>
-${w ? `<div class="stats"><div><span>${t('total')}</span><strong>${num(w.total)}</strong><i>${w.earlier === null ? '' : t('before', { n: see.span, m: num(w.earlier) })}</i></div><div><span>${t('average')}</span><strong>${num(w.total / see.span, 1)}</strong><i>${t('best', { n: Math.max(...daily) })}</i></div><div><span>${t('lastIn')}</span><strong>${date(w.last)}</strong><i>${w.late.length ? w.late.map((x) => t('lateStore', { s: storeName(x.store), d: date(x.last) })).join('<br>') : t('lastNote')}</i></div><div><span>${t('countries')}</span><strong>${num(list.length)}</strong></div></div>` : ''}
-${s.length ? chart('c1', s, see.previous && old.length ? old[0].days.map((_, i) => (old.some((x) => x.values[i] === null) ? null : sum(old.map((x) => x.values[i])))) : undefined) : ''}
+${w ? `<div class="stats"><div><span>${t('total')}</span><strong>${w.total === null ? NONE : num(w.total)}</strong><i>${w.total === null ? t('notYet') : w.earlier === null ? '' : t(w.same ? 'before' : 'beforeSame', { n: see.span, m: num(w.earlier) })}</i></div><div><span>${t('average')}</span><strong>${w.average === null ? NONE : num(w.average, 1)}</strong><i>${w.total === null ? '' : t('best', { n: Math.max(...daily) })}</i></div><div><span>${t('lastIn')}</span><strong>${date(w.last)}</strong><i>${w.late.length ? w.late.map((x) => t('lateStore', { s: storeName(x.store), d: date(x.last) })).join('<br>') : t('lastNote')}</i></div><div><span>${t('countries')}</span><strong>${num(list.length)}</strong></div></div>` : ''}
+${s.length ? chart('c1', s, see.previous && w && w.before.some((x) => x !== null) ? w.before : undefined) : ''}
 ${list.length && !see.country ? `<h2>${t('countries')}</h2><ul class="bars">${list.slice(0, 10).map((x) => bar(place(x.country), x.value)).join('')}${rest ? bar(t('other'), rest) : ''}</ul>` : ''}${see.country ? '' : firsts()}` };
   },
   reviews() {
-    const all = reviews(data, see.app), show = see.stars || (all.some((r) => !r.reply) ? 'open' : 'all'), before = (r: typeof all[number]) => data.changes.filter((c) => c.store === r.store && c.productId === r.productId && c.id === r.id).at(-1), list = all.filter((r) => (show === 'open' ? !r.reply : show === 'changed' ? before(r) : show === 'low' ? r.rating <= 3 : true)), one = list.find((r) => `${r.store}|${r.id}` === see.review) ?? list[0], stars = (n: number) => `<span class="stars" role="img" aria-label="${t('stars', { n })}">${'★'.repeat(n)}${'☆'.repeat(5 - n)}</span>`;
+    const all = reviews(data, see.app); if (see.stars === 'changed' && !all.some((r) => data.changes.some((c) => c.store === r.store && c.productId === r.productId && c.id === r.id))) see.stars = '';
+    const show = see.stars || (all.some((r) => !r.reply) ? 'open' : 'all'), before = (r: typeof all[number]) => data.changes.filter((c) => c.store === r.store && c.productId === r.productId && c.id === r.id).at(-1), list = all.filter((r) => (show === 'open' ? !r.reply : show === 'changed' ? before(r) : show === 'low' ? r.rating <= 3 : true)), one = list.find((r) => `${r.store}|${r.id}` === see.review) ?? list[0], stars = (n: number) => `<span class="stars" role="img" aria-label="${t('stars', { n })}">${'★'.repeat(n)}${'☆'.repeat(5 - n)}</span>`;
     const app = (r: typeof all[number]) => appName(data.products.find((p) => p.store === r.store && p.id === r.productId)!.appId), meta = (r: typeof all[number]) => `<div class="meta">${stars(r.rating)}<span>${esc(app(r))}</span><span>${storeName(r.store)}</span>${r.place ? `<span>${esc(place(r.place))}</span>` : ''}<span>${date(r.at)}</span></div>`;
     // What comes after the words: how it was before, and the answer. Next to the list on a computer, inside it on a phone.
     const c = one && before(one), rest = !one ? '' : `${c ? `<h3>${t('wasUntil', { d: date(c.at) })}</h3><p class="was">${stars(c.rating)} ${esc([c.title, c.body].filter(Boolean).join(': '))}</p>` : ''}${one.reply ? `<h3>${t('yourReply')}</h3><p class="reply">${esc(one.reply.body)}</p>` : `<a class="btn" target="_blank" rel="noreferrer" href="${HOME[one.store] ?? '#'}">${t('replyThere', { s: deskName(one.store) })}</a>`}`;
@@ -156,7 +161,7 @@ ${one ? `<div class="split"><ul>${list.map((r) => `<li><button data-review="${es
 ${data.products.some((p) => p.store === 'google-play') ? `<p class="note" style="margin-top:26px">${t('playWeek')}</p>` : ''}` };
   },
   connections() {
-    const source = (s: Data['sources'][number]) => { const k = data.kinds.find((x) => x.id === s.connector), own = data.products.filter((p) => p.sourceId === s.id), gap = data.syncs.some((y) => y.trouble === 'missing' && own.some((p) => p.id === y.productId && p.store === y.store)); return `<li><div><b>${esc(k?.name ?? s.connector)}</b><p class="note">${own.map((p) => esc(p.name)).join(', ')}</p></div><div class="line" style="margin:0">${k?.fields.some((f) => f.optional) ? `<button class="btn${gap ? '' : ' soft'}" data-fill="${s.id}">${t(gap ? 'complete' : 'edit')}</button>` : ''}<button class="btn soft" data-drop="${s.id}">${t('disconnect')}</button></div><div class="can">${(k?.capabilities ?? []).map((c) => { const x = data.syncs.find((y) => y.capability === c && own.some((p) => p.id === y.productId && p.store === y.store)), name = t(`${c}_` as Key); return !x ? `<span class="off">${name}</span>` : x.trouble === 'missing' ? `<span class="off">${name}, ${t('capMissing')}</span>` : x.trouble ? `<span class="bad">${name}: ${trouble(x.trouble)}</span>` : `<span>${name}, ${say.ago(x.okAt!, data.now)}</span>`; }).join('')}</div>${s.connector === 'google-play' && data.syncs.some((y) => y.capability === 'installs' && y.trouble === 'permission' && own.some((p) => p.id === y.productId && p.store === y.store)) ? `<p class="note" style="grid-column:1/-1">${t('playRight')}</p>` : ''}</li>`; };
+    const source = (s: Data['sources'][number]) => { const k = data.kinds.find((x) => x.id === s.connector), own = data.products.filter((p) => p.sourceId === s.id), gap = data.syncs.some((y) => y.trouble === 'missing' && own.some((p) => p.id === y.productId && p.store === y.store)); return `<li><div><b>${esc(k?.name ?? s.connector)}</b><p class="note">${own.map((p) => esc(p.name)).join(', ')}</p>${s.trouble && !own.length ? `<p class="bad">${trouble(s.trouble)}</p>` : ''}</div><div class="line" style="margin:0">${k?.fields.some((f) => f.optional) ? `<button class="btn${gap ? '' : ' soft'}" data-fill="${s.id}">${t(gap ? 'complete' : 'edit')}</button>` : ''}<button class="btn soft" data-drop="${s.id}">${t('disconnect')}</button></div><div class="can">${(k?.capabilities ?? []).map((c) => { const mine = data.syncs.filter((y) => y.capability === c && own.some((p) => p.id === y.productId && p.store === y.store)), x = mine.find((y) => y.trouble && y.trouble !== 'missing') ?? mine.find((y) => y.trouble) ?? [...mine].sort((a, b) => (a.okAt ?? '').localeCompare(b.okAt ?? ''))[0], name = t(`${c}_` as Key); return !x || (!x.trouble && !x.okAt) ? `<span class="off">${name}</span>` : x.trouble === 'missing' ? `<span class="off">${name}, ${t('capMissing')}</span>` : x.trouble ? `<span class="bad">${name}: ${trouble(x.trouble)}</span>` : `<span>${name}, ${say.ago(x.okAt!, data.now)}</span>`; }).join('')}</div>${s.connector === 'google-play' && data.syncs.some((y) => y.capability === 'installs' && y.trouble === 'permission' && own.some((p) => p.id === y.productId && p.store === y.store)) ? `<p class="note" style="grid-column:1/-1">${t('playRight')}</p>` : ''}</li>`; };
     if (data.demo) return { body: '' };
     const look = !data.sources.length && madeUp ? `<div class="line" style="margin:0 0 26px"><button class="btn soft" data-demo="on">${t('demoTry')}</button></div>` : '';
     const hand = phone() ? `<div class="line" style="margin:0 0 12px"><button class="btn${data.sources.length ? ' soft' : ''}" data-hand="in">${t('handIn')}</button></div>` : platform === 'macos' && data.sources.length ? `<div class="line" style="margin:0 0 26px"><button class="btn soft" data-hand="over">${t('handOver')}</button></div>` : '';
@@ -212,19 +217,33 @@ const asleep = (): boolean => phone() && document.hidden;
 /** On a phone the page has no focus until the first tap, being on the screen is enough. */
 const looking = (): boolean => (phone() ? !document.hidden : document.hasFocus());
 async function refresh(force: boolean): Promise<void> {
-  if (busy || (asleep() && !force)) return;
+  if (busy) { again = again === true || force; return; }
+  if (asleep() && !force) return;
   busy = true; render();
   const before = data;
-  try { await ask('/api/sync', { force }); if (force) toast(t('done')); } catch (e) { toast(why(e)); }
-  if (looking()) await visit();
-  busy = false; await load(); tell(before);
+  try {
+    try { const r = await ask('/api/sync', { force }) as Report; if (force) toast(result(r)); } catch (e) { toast(why(e)); }
+    if (looking()) await visit();
+    busy = false; await load(); tell(before);
+  } catch (e) { busy = false; render(); toast(why(e)); } finally {
+    // Whatever went wrong, what was asked for in the meantime is done.
+    if (again !== null) { const f = again; again = null; await refresh(f); }
+  }
+}
+/** Asked for while the stores were still answering: `true` when it was the user who asked. */
+let again: boolean | null = null;
+/** What a refresh brought, in one line. A field that is simply not filled in is no failure. */
+function result(r: Report): string {
+  const bad = r.trouble.filter((x) => x.trouble !== 'missing'); if (!bad.length) return t('done');
+  const kind = data.kinds.find((k) => k.id === bad[0].store), w = `${kind?.name ?? storeName(bad[0].store)}: ${trouble(bad[0].trouble)}`;
+  return t(r.read ? 'refreshSome' : 'refreshNone', { w });
 }
 /** Says once what changed since the last look. */
 function tell(before: Data): void {
   if (notify) for (const x of news(before, data)) { const { title, body } = told(x); notify(title, body); }
 }
 
-const field = (f: Field): string => `<label for="f-${f.key}">${esc(conn(f.label))}${f.optional ? ` <span class="note">${t('optional')}</span>` : ''}</label><input id="f-${f.key}" name="${f.key}" ${f.kind === 'file' ? 'type="file"' : 'type="text" autocomplete="off" spellcheck="false"'} ${f.optional ? '' : 'required'}>${f.help ? `<p class="note">${esc(conn(f.help))}</p>` : ''}`;
+const field = (f: Field): string => `<label for="f-${f.key}">${esc(conn(f.label))}${f.optional ? ` <span class="note">${t('optional')}</span>` : ''}</label><input id="f-${f.key}" name="${f.key}" ${f.kind === 'file' ? 'type="file"' : 'type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"'} ${f.optional ? '' : 'required'}>${f.help ? `<p class="note">${esc(conn(f.help))}</p>` : ''}`;
 function fill(id: number): void {
   const s = data.sources.find((x) => x.id === id)!, k = data.kinds.find((x) => x.id === s.connector)!, d = el<HTMLDialogElement>('dialog'), list = k.fields.filter((f) => f.optional && !f.secret);
   d.className = '';
@@ -244,7 +263,7 @@ function connect(k: Kind): void {
     try {
       const values: Record<string, string> = {};
       for (const f of k.fields) { const i = form.elements.namedItem(f.key) as HTMLInputElement; values[f.key] = f.kind === 'file' ? (await i.files?.[0]?.text()) ?? '' : i.value.trim(); }
-      await ask('/api/connect', { connector: k.id, values }); d.close(); see.page = 'today'; location.hash = 'today'; await load();
+      await ask('/api/connect', { connector: k.id, values }); d.close(); see.page = 'today'; location.hash = 'today'; await load(); void refresh(false);
     } catch (x) { bad.textContent = why(x); }
     go.disabled = false; go.textContent = t('connect');
   };
@@ -263,9 +282,12 @@ async function send(anyway = false): Promise<void> {
   const show = d.querySelector<HTMLButtonElement>('[data-show]'); if (show) show.onclick = () => void go('/api/hand-show');
   d.showModal();
 }
+/** The rest of a file from the Mac is not wanted any more. */
+const enough = (): void => void ask('/api/hand-done', {});
 /** On the phone. `here`: the system already gave us the file. */
 function receive(here: boolean): void {
-  const d = el<HTMLDialogElement>('dialog'); if (d.open) d.close();
+  // A second file takes the place of the first one: closing the old window must not throw the new file away.
+  const d = el<HTMLDialogElement>('dialog'); d.removeEventListener('close', enough); if (d.open) d.close();
   d.className = ''; d.innerHTML = `<h2 id="dialog-title">${t('handIn')}</h2><p>${t(here ? 'handInHere' : platform === 'android' ? 'handInDroid' : 'handInHow')}</p><form>${here ? '' : `<label for="f-file">${t('handFile')}</label><input id="f-file" type="file" required>`}<label for="f-code">${t('handCode')}</label><input id="f-code" class="codein" type="text" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="40" placeholder="ABCD-EFGH-JKLM" required><p class="bad" role="alert"></p><div class="line"><button class="btn">${t('handGo')}</button><button class="btn soft" type="button" data-close>${t('cancel')}</button></div></form>`;
   const form = d.querySelector('form')!, go = form.querySelector<HTMLButtonElement>('.btn')!, bad = form.querySelector('.bad')!;
   const code = el<HTMLInputElement>('f-code');
@@ -274,13 +296,18 @@ function receive(here: boolean): void {
     e.preventDefault(); go.disabled = true; go.textContent = t('checking'); bad.textContent = '';
     try {
       const f = here ? undefined : el<HTMLInputElement>('f-file').files?.[0], file = f ? btoa(Array.from(new Uint8Array(await f.arrayBuffer()), (x) => String.fromCharCode(x)).join('')) : undefined;
-      const { kept } = await ask('/api/hand-in', { code: el<HTMLInputElement>('f-code').value, file }); d.close(); toast(t('handDone', { n: kept })); see.page = 'today'; location.hash = 'today'; await load(); void refresh(false);
+      const { kept, failed } = await ask('/api/hand-in', { code: el<HTMLInputElement>('f-code').value, file }) as { kept: number; failed: { name: string; which: string; trouble: string }[] };
+      see.page = 'today'; location.hash = 'today'; await load(); void refresh(false);
+      if (failed.length) { bad.innerHTML = `${t('handDone', { n: kept })} ${failed.map((x) => esc(`${x.name}${x.which ? ` (${x.which})` : ''}: ${trouble(x.trouble)}`)).join('. ')}. ${t('handSome')}`; d.addEventListener('close', enough, { once: true }); }
+      // Another file may have come in the meantime: its window stays.
+      else { if (form.isConnected) d.close(); toast(t('handDone', { n: kept })); }
     } catch (x) { bad.textContent = why(x); }
     go.disabled = false; go.textContent = t('handGo');
   };
   d.showModal();
 }
 
+const PLATFORM: Record<string, string> = { ios: 'iOS', mac_os: 'macOS', tv_os: 'tvOS', vision_os: 'visionOS', android: 'Android' };
 /** Which version the open card is about, and whether its numbers are hidden. */
 let shownCard = '', hide = false;
 function showCard(key: string): void {
@@ -289,14 +316,14 @@ function showCard(key: string): void {
   const c = card(data, line), look: CardLook = { app: line.app.name, store: storeName(line.release.store), icon: iconOf(data, line.app.id), hide, say };
   const twins = all.filter((l) => l.app.id === line.app.id && l.release.version === line.release.version), day = c.released?.at ? new Date(c.released.at).toLocaleDateString('sv-SE') : c.released?.day ?? '';
   d.className = 'wide';
-  d.innerHTML = `<div>${twins.length > 1 ? `<div class="chips">${twins.map((l) => `<button data-card="${esc(keyOf(l))}" aria-pressed="${l === line}">${storeName(l.release.store)}</button>`).join('')}</div>` : ''}${cardPage(c, look)}</div><div class="side">
+  d.innerHTML = `<div>${twins.length > 1 ? `<div class="chips">${twins.map((l) => `<button data-card="${esc(keyOf(l))}" aria-pressed="${l === line}">${storeName(l.release.store)}${twins.some((o) => o !== l && o.release.store === l.release.store) ? `, ${esc(PLATFORM[l.release.platform] ?? l.release.platform)}` : ''}</button>`).join('')}</div>` : ''}${cardPage(c, look)}</div><div class="side">
 <div class="line between"><label><button class="switch" role="switch" aria-checked="${hide}" id="hide" aria-label="${t('hideNumbers')}"></button>${t('hideNumbers')}</label><button class="btn soft" id="copy">${t('copyPicture')}</button></div>
 ${notes(c, look, storeName)}<form class="line between"><label for="f-day">${t('day_')}</label><input id="f-day" type="date" value="${day}" max="${data.now.slice(0, 10)}"></form><div class="line"><button class="btn" data-close>${t('close')}</button></div></div>`;
   el('hide').onclick = () => { hide = !hide; showCard(key); };
   // Safari only lets a picture into the clipboard when it is promised inside the click.
   el('copy').onclick = () => { navigator.clipboard.write([new ClipboardItem({ 'image/png': picture(c, look) })]).then(() => toast(t('copied')), (e) => { console.error(e); toast(t('notCopied')); }); };
   const day_ = el<HTMLInputElement>('f-day');
-  day_.onchange = async () => { if (day_.value && day_.value < '2008-07-10') return; await ask('/api/released', { store: line.release.store, productId: line.release.productId, version: line.release.version, day: day_.value }); await load(); if (d.open) showCard(key); };
+  day_.onchange = async () => { if (day_.value && day_.value < '2008-07-10') return; await ask('/api/released', { store: line.release.store, productId: line.release.productId, platform: line.release.platform, version: line.release.version, day: day_.value }); await load(); if (d.open) showCard(key); };
   day_.form!.onsubmit = (e) => e.preventDefault();
   // Nothing to type here: the window itself gets the focus, not the first switch.
   if (!d.open) { d.showModal(); d.tabIndex = -1; d.focus(); }
@@ -304,7 +331,7 @@ ${notes(c, look, storeName)}<form class="line between"><label for="f-day">${t('d
 function drop(id: number): void {
   const s = data.sources.find((x) => x.id === id)!, name = data.kinds.find((k) => k.id === s.connector)?.name ?? '', d = el<HTMLDialogElement>('dialog');
   d.className = ''; d.innerHTML = `<h2 id="dialog-title">${t('disconnect')}</h2><p>${esc(t('sure', { s: name }))}</p><div class="line"><button class="btn" id="yes">${t('disconnect')}</button><button class="btn soft" data-close>${t('cancel')}</button></div>`;
-  d.showModal(); el('yes').onclick = async () => { await ask('/api/disconnect', { id }); d.close(); await load(); };
+  d.showModal(); el('yes').onclick = async () => { try { await ask('/api/disconnect', { id }); } catch (e) { return toast(why(e)); } d.close(); await load(); };
 }
 
 document.addEventListener('click', (e) => {

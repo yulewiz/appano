@@ -51,10 +51,10 @@ test('waiting grows after network trouble, and the store decides when it says so
   assert.equal(wait('quota', 1, 90), 90_000);
 });
 
-test('downloads are asked from three days back, first time 90 days', async () => {
+test('downloads are asked from three days back, the first time two times 90 days', async () => {
   const db = await openDb(':memory:'), id = await addSource(db, 's', {}, T0), c = one('s', () => []);
   await saveProduct(db, id, { store: 's', id: '1', name: 'Notes', platform: 'ios' });
-  assert.equal(await since(db, 's', '1', 'installs', c, T0), '2026-09-26');
+  assert.equal(await since(db, 's', '1', 'installs', c, T0), '2026-06-18');
   await saveRows(db, [{ type: 'metric', store: 's', productId: '1', day: '2026-12-20', name: 'installs.first', value: 3, dims: { country: 'TR' }, complete: true }], T0);
   assert.equal(await since(db, 's', '1', 'installs', c, T0), '2026-12-17');
 });

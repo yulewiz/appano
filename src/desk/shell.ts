@@ -1,7 +1,7 @@
 // The desk inside the desktop app. The native side (src-tauri) holds the database file, the secrets and the network. This
 // file only passes the questions on, the rules are the same ones the local server uses.
 import { CONNECTORS } from '../connectors/index.ts';
-import { migrate, type Db } from '../core/db.ts';
+import { mend, migrate, type Db } from '../core/db.ts';
 import { fillDemo } from '../core/demo.ts';
 import { ConnectorError, type Connector, type Context } from '../core/types.ts';
 import { fields, reply } from '../host/context.ts';
@@ -19,8 +19,8 @@ const context = (c: Connector, values: Record<string, string>, who: { source: nu
   async get(url, query) {
     // No URL class: this also runs where there is no page, see alone.ts.
     const q = Object.entries(query ?? {}).map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&');
-    const r = await door<{ status: number; body: string }>('door_get', { ...who, url: q ? `${url}${url.includes('?') ? '&' : '?'}${q}` : url });
-    return reply(c.name, r.status, r.body);
+    const r = await door<{ status: number; body: string; after?: string | null }>('door_get', { ...who, url: q ? `${url}${url.includes('?') ? '&' : '?'}${q}` : url });
+    return reply(c.name, r.status, r.body, r.after);
   },
 });
 
@@ -41,10 +41,11 @@ const desk: Desk = {
     const got = await door<{ attempt: number; connector: string; fields: Record<string, string> }[]>('hand_in', { code, file });
     return got.flatMap((x) => { const connector = CONNECTORS.find((c) => c.id === x.connector); return connector ? [{ connector, fields: x.fields, ctx: context(connector, x.fields, { attempt: x.attempt }), keep: (source: number) => door<void>('door_keep', { attempt: x.attempt, source }) }] : []; });
   },
+  handDone: () => door('hand_done', {}),
 };
 
 /** The user's own board, ready to be asked. */
-export async function open(): Promise<Ask> { await migrate(db); return api(desk); }
+export async function open(): Promise<Ask> { await migrate(db); await mend(db, new Date()); return api(desk); }
 
 /** Made up apps in a database that lives in memory. No door is ever opened from here. */
 let made: Ask | null = null;

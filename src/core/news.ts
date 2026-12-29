@@ -21,12 +21,13 @@ export function news(before: Board, after: Board): News[] {
   }
   // The first read of a store brings old reviews, they are not news.
   const read = new Set(before.syncs.filter((s) => s.capability === 'reviews' && s.okAt).map((s) => `${s.store}\n${s.productId}`)), old = new Set(before.reviews.map((r) => `${r.store}\n${r.id}`));
+  // A store may give an edited review a new number: that is one change, not a new review as well.
+  const known = new Set(before.changes.map((c) => `${c.store}\n${c.id}\n${c.at}`)), edited = new Set(after.changes.filter((c) => !known.has(`${c.store}\n${c.id}\n${c.at}`)).map((c) => `${c.store}\n${c.id}`));
   for (const a of after.apps) {
-    const fresh = after.reviews.filter((r) => read.has(`${r.store}\n${r.productId}`) && !old.has(`${r.store}\n${r.id}`) && after.products.some((p) => p.appId === a.id && p.store === r.store && p.id === r.productId));
+    const fresh = after.reviews.filter((r) => !edited.has(`${r.store}\n${r.id}`) && read.has(`${r.store}\n${r.productId}`) && !old.has(`${r.store}\n${r.id}`) && after.products.some((p) => p.appId === a.id && p.store === r.store && p.id === r.productId));
     if (fresh.length > 2) out.push({ kind: 'reviews', app: a.name, count: fresh.length, worst: Math.min(...fresh.map((r) => r.rating)) });
     else for (const review of fresh) out.push({ kind: 'review', app: a.name, store: review.store, review });
   }
-  const known = new Set(before.changes.map((c) => `${c.store}\n${c.id}\n${c.at}`));
   for (const c of after.changes) { const app = name(c.store, c.productId), review = after.reviews.find((r) => r.store === c.store && r.productId === c.productId && r.id === c.id); if (app && review && !known.has(`${c.store}\n${c.id}\n${c.at}`)) out.push({ kind: 'changed', app, store: c.store, review, was: c.rating }); }
   // Like the reviews: what the first read of a store brings is history. The newest two are enough.
   const had = new Set(before.history.days.map((d) => `${d.store}\n${d.productId}`)), told = new Set(moments(before).map(momentKey));

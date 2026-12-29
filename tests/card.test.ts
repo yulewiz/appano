@@ -9,12 +9,13 @@ import { board as read } from '../src/desk/api.ts';
 import { openDb } from '../src/desk/node.ts';
 import { facts, notes, page } from '../src/window/card.ts';
 import { speaker } from '../src/window/text.ts';
+import { whole } from './helpers.ts';
 
 const NOW = '2026-12-25T09:00:00Z', say = speaker('en');
 const m = (day: string, name: string, value: number, dims: Record<string, string>): Metric => ({ type: 'metric', store: 's', productId: 'a', day, name, value, dims, complete: true });
 const r = (version: string, state: Release['state'], x: object = {}) => ({ type: 'release' as const, store: 's', productId: 'a', platform: 'ios', version, state, raw: '', seenAt: NOW, ...x });
 /** 2.0 comes on the 10th: 2 downloads a day before, 5 on the day, 3 a day after, given until `last`. */
-const world = (last: string, x: Partial<Board> = {}): Board => ({
+const world = (last: string, x: Partial<Board> = {}): Board => whole({
   now: NOW, apps: [{ id: 1, name: 'A' }], sources: [], products: [{ store: 's', id: 'a', name: 'A', platform: 'ios', sourceId: 1, appId: 1 }], steps: [], reviews: [], changes: [], history: { days: [], places: [] }, from: null, syncs: [], releases: [r('1.0', 'replaced'), r('2.0', 'live')],
   metrics: days(last, Number(last.slice(8))).flatMap((d) => { const n = Number(d.slice(8)), v = n < 10 ? '1.0' : '2.0'; return [m(d, 'installs.first', n < 10 ? 2 : n === 10 ? 5 : 3, { country: 'TR' }), m(d, 'version.first', 1, { version: v }), ...(n >= 10 ? [m(d, 'version.update', 4, { version: '2.0' })] : [])]; }), ...x,
 });
@@ -57,7 +58,7 @@ test('the day the user typed stays, a reader that learned more goes back once', 
   const T = new Date(NOW), db = await openDb(':memory:'), id = await addSource(db, 's', {}, T), asked: string[] = [];
   const c = (revision: number) => ({ id: 's', name: 's', hosts: [], auth: { type: 'none' as const }, fields: [], steps: [], capabilities: ['installs' as const], everyMinutes: 60, historyDays: 365, revision, products: async () => [{ store: 's', id: 'a', name: 'A', platform: 'ios' }], read: async (_x: any, _c: any, _p: any, since: string) => { asked.push(since); return [m('2026-12-20', 'installs.first', 1, { country: 'TR' })]; } });
   for (const v of [0, 0, 1, 1]) await sync(db, [{ id, connector: c(v), ctx: {} as any }], () => T);
-  assert.deepEqual(asked, ['2026-09-26', '2026-09-26']);
+  assert.deepEqual(asked, ['2026-06-18', '2026-06-18']);
   await sync(db, [{ id, connector: c(1), ctx: {} as any }], () => T, true); assert.equal(asked[2], '2026-12-17');
   await saveProduct(db, id, { store: 's', id: 'a', name: 'A', platform: 'ios' }); await saveRows(db, [{ type: 'release', store: 's', productId: 'a', version: '2.0', platform: 'ios', state: 'live', raw: '' }], T);
   const day = async () => { const x = (await read(db, T)).releases[0]; return [x.releasedAt, x.releasedBy]; };

@@ -50,6 +50,8 @@ fn trouble(trouble: &'static str, message: impl Into<String>) -> Trouble {
 pub struct Reply {
     status: u16,
     body: String,
+    /// What the store wrote in Retry-After: seconds or a date.
+    after: Option<String>,
 }
 
 /// A connection that came from another device.
@@ -269,6 +271,11 @@ impl Door {
             Auth::GoogleServiceAccount { json, scopes } => {
                 let claim = google_claim(get(json), scopes, now)?;
                 let mut r = self.agent.post(GOOGLE).send_form([("grant_type", "urn:ietf:params:oauth:grant-type:jwt-bearer"), ("assertion", claim.as_str())]).map_err(|_| trouble("network", format!("{}: no connection", kind.name)))?;
+                match r.status().as_u16() {
+                    429 => return Err(trouble("quota", "Google did not answer")),
+                    500.. => return Err(trouble("network", "Google did not answer")),
+                    _ => {}
+                }
                 let d: Value = r.body_mut().read_json().unwrap_or_default();
                 (d["access_token"].as_str().ok_or_else(|| trouble("auth", "Google did not accept this service account"))?.to_string(), 45)
             }
@@ -295,12 +302,13 @@ impl Door {
         };
         let mut r = twice(kept.filter(|_| own), ask, |r| r.status().as_u16())?;
         let body = r.body_mut().with_config().limit(LIMIT).read_to_vec().map_err(none)?;
+        let after = r.headers().get("retry-after").and_then(|x| x.to_str().ok()).map(String::from);
         let kind_of = r.headers().get("content-type").and_then(|x| x.to_str().ok()).unwrap_or_default().split(';').next().unwrap_or_default();
         if let "image/png" | "image/jpeg" | "image/webp" = kind_of {
             let body = if body.len() > 2_000_000 { String::new() } else { format!("data:{kind_of};base64,{}", STANDARD.encode(body)) };
-            return Ok(Reply { status: r.status().as_u16(), body });
+            return Ok(Reply { status: r.status().as_u16(), body, after });
         }
-        Ok(Reply { status: r.status().as_u16(), body: text(body).map_err(|_| trouble("schema", format!("{}: the answer could not be read", kind.name)))? })
+        Ok(Reply { status: r.status().as_u16(), body: text(body).map_err(|_| trouble("schema", format!("{}: the answer could not be read", kind.name)))?, after })
     }
 }
 
