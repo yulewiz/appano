@@ -27,6 +27,12 @@ use tauri::{image::Image, menu::{MenuBuilder, MenuItemBuilder, SubmenuBuilder}, 
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 
+/// The menu bar of a Mac colours a black sign itself. The bar of Windows does not, there it is the icon of the app.
+#[cfg(target_os = "macos")]
+const TRAY: &[u8] = include_bytes!("../icons/tray.png");
+#[cfg(all(desktop, not(target_os = "macos")))]
+const TRAY: &[u8] = include_bytes!("../icons/32x32.png");
+
 type Doors<'a> = State<'a, Arc<Door>>;
 
 /// The user's own file, and a second database that lives in memory only: made up apps to look around with.
@@ -239,7 +245,7 @@ fn menus(app: AppHandle, words: std::collections::HashMap<String, String>) -> Re
         }
         let item = |id: &str, word: &str| MenuItemBuilder::with_id(id, w(word)).build(&app);
         let menu = MenuBuilder::new(&app).item(&item("open", "mOpen")?).item(&item("refresh", "refresh")?).separator().item(&item("quit", "mQuit")?).build()?;
-        TrayIconBuilder::with_id("appano").icon(Image::from_bytes(include_bytes!("../icons/tray.png"))?).icon_as_template(true).tooltip("Appano").menu(&menu).build(&app)?;
+        TrayIconBuilder::with_id("appano").icon(Image::from_bytes(TRAY)?).icon_as_template(true).tooltip("Appano").menu(&menu).build(&app)?;
         #[cfg(target_os = "macos")]
         {
             let refresh = MenuItemBuilder::with_id("refresh", w("refresh")).accelerator("Cmd+R").build(&app)?;
@@ -276,6 +282,8 @@ pub fn run() {
     #[cfg(target_os = "ios")]
     wake::register();
     let app = tauri::Builder::default();
+    #[cfg(windows)]
+    let app = app.plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)));
     #[cfg(desktop)]
     let app = app.plugin(tauri_plugin_notification::init());
     let app = app
