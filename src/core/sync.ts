@@ -79,8 +79,11 @@ export async function sync(db: Db, live: Live[], now: () => Date, force = false)
           try {
             // Asked to wait for one thing: the next question would only be refused too.
             if (wait_) throw wait_;
-            const x = find(p, cap), rows = await s.connector.read(s.ctx, cap, p, await since(db, p.store, p.id, cap, s.connector, now(), !!x?.okAt && !fresh(x)));
-            await saveRows(own, rows, now(), cap === 'reviews' && s.connector.allReviews ? p : undefined, cap === 'installs');
+            const x = find(p, cap), known = !!x?.okAt && !fresh(x), from = await since(db, p.store, p.id, cap, s.connector, now(), known), rows = await s.connector.read(s.ctx, cap, p, from);
+            // The first read, or one that goes back to the first day once more, brings history up to the newest day there was.
+            const old = cap !== 'installs' || known ? '' : (await db.all<{ day: string | null }>("SELECT max(day) day FROM metrics WHERE store = ? AND product_id = ? AND name LIKE 'installs.%'", p.store, p.id))[0].day ?? iso().slice(0, 10);
+            await saveRows(own, rows, now(), cap === 'reviews' && s.connector.allReviews ? p : undefined, cap === 'installs', old);
+            if (cap === 'installs' && !known) await own.run('UPDATE products SET asked = min(coalesce(asked, ?), ?) WHERE store = ? AND id = ?', from, from, p.store, p.id);
             if (cap === 'releases') { await dropGone(own, p.store, p.id, rows); dated = true; }
             await mark(own, p.store, p.id, cap, now(), null, s.connector); out.read++;
           } catch (e) {

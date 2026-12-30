@@ -6,6 +6,7 @@ import { card } from '../src/core/card.ts';
 import { addSource, listProducts, listSources, look, moveProduct, note, ofApp, passOn, removeSource, saveProduct, saveReleased, saveRows, setSourceNote, sourceNote, stopped, type Db } from '../src/core/db.ts';
 import { fillDemo } from '../src/core/demo.ts';
 import { ensure } from '../src/core/errors.ts';
+import { complete, moments } from '../src/core/firsts.ts';
 import { news } from '../src/core/news.ts';
 import { since } from '../src/core/since.ts';
 import { sync, wait } from '../src/core/sync.ts';
@@ -333,4 +334,17 @@ test('a file from the Mac: what is saved was tried, a closed window starts again
   const ask = api({ db, saved: async () => ctx, attempt: null as never, forget: async () => {}, handIn: async () => ['a', 'b', 'c'].map(one), handDone: async () => {} }, () => T0), go = () => ask('/api/hand-in', { code: 'c' });
   assert.equal((await go()).kept, 1); assert.equal(tried[0], 'beta'); assert.deepEqual((await go()).failed.map((x: any) => x.which), ['b', 'c'], 'nothing new, but both are named');
   await ask('/api/hand-done', {}); bad = new Set(); assert.equal((await go()).kept, 3);
+});
+
+test('the whole life of an app is here: its first download, every step, and none of it is news', async () => {
+  const db = await openDb(':memory:'), id = await addSource(db, 's', {}, T0); let now = T0, since_ = ''; const made = '2026-09-10T10:00:00Z';
+  const days = (from: string) => run('s', '2026-12-24', 190, 0).map((x) => ({ ...x, value: x.day < '2026-09-21' ? 0 : 1, dims: { country: x.day < '2026-12-20' ? 'TR' : 'JP' } })).filter((x) => x.day >= from);
+  const c = (revision: number) => ({ ...conn(() => []), revision, read: async (_x: Context, cap: Capability, _p: Product, from: string): Promise<Row[]> => { if (cap === 'installs') { since_ = from; return days(from); } return cap === 'releases' ? [rel('1.0', 'live', { createdAt: made })] : []; } }), go = (revision = 0) => sync(db, [{ id, connector: c(revision), ctx }], () => now);
+  await look(db, T0); await go(); assert.equal(since_, '2026-06-18'); now = later(24); await look(db, now);
+  const b = await board(db, now), all = moments(b).map((x) => [x.kind, 'count' in x ? x.count : 'country' in x ? x.country : '', x.day]);
+  assert.deepEqual(all.filter((x) => x[0] !== 'week'), [['place', 'JP', '2026-12-20'], ['total', 50, '2026-11-09'], ['total', 25, '2026-10-15'], ['total', 10, '2026-09-30'], ['place', 'TR', '2026-09-21'], ['first', '', '2026-09-21']]);
+  assert.deepEqual([since(b, null)!.downloads, since(b, null)!.moments], [[], []], 'history that is only read now is not new'); assert.ok(complete(b, b.products[0]));
+  // Going back once more brings no news either.
+  await go(1); assert.deepEqual(since(await board(db, now), null)!.downloads, []); assert.deepEqual(news(b, await board(db, now)), []);
+  await db.run("UPDATE releases SET created_at = '2024-01-01T00:00:00Z'"); const old = await board(db, now); assert.ok(!complete(old, old.products[0])); assert.ok(!moments(old).some((x) => x.kind === 'first'), 'an app from years ago had its first one long before');
 });

@@ -34,6 +34,7 @@ CREATE TABLE owners(store TEXT, product_id TEXT, source_id INTEGER, weak INTEGER
 INSERT INTO owners(store, product_id, source_id) SELECT store, id, source_id FROM products;
 INSERT OR IGNORE INTO owners(store, product_id, source_id) SELECT p.store, p.id, s.id FROM products p JOIN sources s ON s.connector = 'google-play' AND p.store = 'google-play' AND json_extract(s.fields, '$.packageName') = p.id;
 ALTER TABLE products ADD COLUMN turn INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE products ADD COLUMN asked TEXT;
 ALTER TABLE syncs ADD COLUMN asked INTEGER NOT NULL DEFAULT 0;
 INSERT OR REPLACE INTO notes SELECT 'source.last', coalesce(max(id), 0) FROM sources;
 CREATE TABLE guard(ok INTEGER NOT NULL);
@@ -49,8 +50,8 @@ export async function migrate(db: Db): Promise<void> {
 
 export interface AppRow { id: number; name: string }
 export interface SourceRow { id: number; connector: string; fields: Record<string, string>; addedAt: string }
-/** `turn` goes up whenever another connection, or the same one with another key, reads this app from now on. */
-export interface ProductRow extends Product { sourceId: number; appId: number; turn?: number }
+/** `asked`: the oldest day the store was asked for. `turn` goes up whenever another connection, or the same one with another key, reads this app from now on. */
+export interface ProductRow extends Product { sourceId: number; appId: number; turn?: number; asked?: string | null }
 /** `releasedBy`: the store's own page said it, or the user typed it. */
 export interface ReleaseRow extends Release { seenAt: string; releasedAt?: string | null; releasedBy?: 'store' | 'user' | null }
 export interface StepRow { store: string; productId: string; platform: string; version: string; state: Release['state']; at: string }
@@ -63,7 +64,7 @@ export interface SyncRow { store: string; productId: string; capability: Capabil
 export const listSources = async (db: Db): Promise<SourceRow[]> =>
   (await db.all<any>('SELECT * FROM sources ORDER BY id')).map((s) => ({ id: s.id, connector: s.connector, fields: JSON.parse(s.fields), addedAt: s.added_at }));
 export const listProducts = (db: Db): Promise<ProductRow[]> =>
-  db.all('SELECT store, id, source_id sourceId, app_id appId, name, platform, bundle, turn FROM products ORDER BY app_id, platform DESC');
+  db.all('SELECT store, id, source_id sourceId, app_id appId, name, platform, bundle, turn, asked FROM products ORDER BY app_id, platform DESC');
 export const listSyncs = (db: Db): Promise<SyncRow[]> =>
   db.all('SELECT store, product_id productId, capability, tried_at triedAt, ok_at okAt, trouble, message, next_at nextAt, fails, revision, asked FROM syncs');
 
@@ -170,8 +171,9 @@ export async function dropGone(db: Db, store: string, productId: string, rows: R
 
 /** Saves what a connector brought, all of it or nothing. Versions a store no longer lists stay: they are history.
  * `whole`: the rows are every review the store has, so one that is missing was taken down by its writer.
- * `reports`: the numbers are everything the store says about their days. */
-export async function saveRows(db: Db, rows: Row[], now: Date, whole?: { store: string; id: string }, reports = false): Promise<void> {
+ * `reports`: the numbers are everything the store says about their days.
+ * `old`: days until this one are history that is only read now. They are no news. */
+export async function saveRows(db: Db, rows: Row[], now: Date, whole?: { store: string; id: string }, reports = false, old_ = ''): Promise<void> {
   if (!rows.length && !whole) return;
   const at = now.toISOString(), id = (...x: string[]) => x.join('\n'), out: Statement[] = [], state = new Map<string, string>();
   if (rows.some((r) => r.type === 'release')) for (const r of await db.all<any>('SELECT store, product_id, platform, version, state FROM releases')) state.set(id(r.store, r.product_id, r.platform, r.version), r.state);
@@ -201,7 +203,7 @@ export async function saveRows(db: Db, rows: Row[], now: Date, whole?: { store: 
       const was = old.get(id(r.store, r.productId, r.id)) ?? (r.author ? lost.find((x) => !taken.has(x) && x.author === r.author && x.place === (r.place ?? null)) : undefined); if (was) taken.add(was);
       if (was && (was.rating !== r.rating || was.body !== r.body || (was.title ?? '') !== (r.title ?? ''))) out.push(['INSERT INTO review_changes VALUES(?, ?, ?, ?, ?, ?, ?)', r.store, r.productId, r.id, at, was.rating, was.title, was.body]);
     }
-    if (r.type !== 'release') { out.push(r.type === 'review' ? review(r, at) : metric(r, when.get(r) ?? at)); continue; }
+    if (r.type !== 'release') { out.push(r.type === 'review' ? review(r, at) : metric(r, when.get(r) ?? (r.day <= old_ ? '' : at))); continue; }
     const key = [r.store, r.productId, r.platform, r.version], before = state.get(id(...key));
     out.push([`INSERT INTO releases(store, product_id, platform, version, state, raw, created_at, rollout, seen_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT DO UPDATE SET state = excluded.state, raw = excluded.raw, created_at = coalesce(excluded.created_at, created_at), rollout = excluded.rollout`, ...key, r.state, r.raw, r.createdAt ?? null, r.rollout ?? null, at]);
@@ -210,7 +212,7 @@ export async function saveRows(db: Db, rows: Row[], now: Date, whole?: { store: 
     state.set(id(...key), r.state);
   }
   for (const x of lost) out.push(['UPDATE reviews SET gone_at = coalesce(gone_at, ?) WHERE store = ? AND product_id = ? AND id = ?', at, x.store, x.product_id, x.id]);
-  if (pages.size) out.push(...pages.values(), ["INSERT INTO arrivals SELECT store, product_id, day, name, ?, sum(value) FROM arrivals WHERE at = '~' GROUP BY store, product_id, day, name HAVING sum(value) <> 0", at], ["DELETE FROM arrivals WHERE at = '~'"]);
+  if (pages.size) out.push(...pages.values(), ["INSERT INTO arrivals SELECT store, product_id, day, name, ?, sum(value) FROM arrivals WHERE at = '~' AND day > ? GROUP BY store, product_id, day, name HAVING sum(value) <> 0", at, old_], ["DELETE FROM arrivals WHERE at = '~'"]);
   if (out.length) await db.batch(out);
 }
 

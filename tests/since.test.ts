@@ -41,7 +41,7 @@ test('firsts: countries after two weeks, round numbers, only the newest record',
   const day = (n: number) => shift('2026-11-02', n), values = [...Array(28)].map((_, i) => (i === 20 ? 12 : i === 26 ? 15 : 2));
   const b = { products: [{ store: 's', id: 'a', name: 'N', platform: 'ios', sourceId: 1, appId: 1 }], reviews: [rv('1', 5, 'x', { place: 'TR', at: '2026-11-03T00:00:00Z' }), rv('2', 5, 'x', { place: 'US', at: '2026-11-04T00:00:00Z' })],
     history: { days: values.map((value, i) => ({ store: 's', productId: 'a', day: day(i), value, seenAt: null })), places: [{ store: 's', productId: 'a', country: 'TR', day: day(3) }, { store: 's', productId: 'a', country: 'VN', day: day(16) }] } } as unknown as Board;
-  const list = moments(b).map((x) => [x.kind, 'country' in x ? x.country : x.count, x.day]);
+  const list = moments(b).map((x) => [x.kind, 'country' in x ? x.country : 'count' in x ? x.count : '', x.day]);
   assert.deepEqual(list, [['day', 15, '2026-11-28'], ['week', 27, '2026-11-23'], ['total', 50, '2026-11-22'], ['place', 'VN', '2026-11-18'], ['total', 25, '2026-11-14'], ['total', 10, '2026-11-06'], ['review', 'US', '2026-11-04']]);
   assert.deepEqual(steps(1000), [10, 25, 50, 100, 250, 500, 1000]);
 });

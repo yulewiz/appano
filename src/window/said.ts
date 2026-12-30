@@ -13,7 +13,7 @@ const NOTE = { rejected: 'rejectedNote', approved: 'approvedNote', halted: 'halt
 
 export function teller({ t, place }: ReturnType<typeof speaker>) {
   /** A small thing worth a smile, in one line. */
-  const said = (m: Moment): string => (m.kind === 'place' ? t('mPlace', { p: place(m.country) }) : m.kind === 'review' ? t('mReview', { p: place(m.country) }) : t(({ total: 'mTotal', week: 'mWeek', day: 'mDay' } as const)[m.kind], { n: m.count }));
+  const said = (m: Moment): string => (m.kind === 'first' ? t('firstOne') : m.kind === 'place' ? t('mPlace', { p: place(m.country) }) : m.kind === 'review' ? t('mReview', { p: place(m.country) }) : t(({ total: 'mTotal', week: 'mWeek', day: 'mDay' } as const)[m.kind], { n: m.count }));
   const told = (x: News): { title: string; body: string } => {
     if (x.kind === 'state') return { title: t(STATE_SAID[x.state], { a: x.app, v: x.version }), body: `${storeName(x.store)}${NOTE[x.state] ? `. ${t(NOTE[x.state], { s: deskName(x.store) })}` : ''}` };
     if (x.kind === 'reviews') return { title: t('tNew', { a: x.app, n: x.count }), body: t('worst', { n: x.worst }) };

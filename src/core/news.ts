@@ -1,6 +1,6 @@
 // What happened since the last look, worth a notification. Pure: two boards in, a short list out.
 import { momentKey, moments, type Moment } from './firsts.ts';
-import type { Board } from './views.ts';
+import { shift, type Board } from './views.ts';
 import type { ReleaseState, Review } from './types.ts';
 
 export type News =
@@ -29,8 +29,8 @@ export function news(before: Board, after: Board): News[] {
     else for (const review of fresh) out.push({ kind: 'review', app: a.name, store: review.store, review });
   }
   for (const c of after.changes) { const app = name(c.store, c.productId), review = after.reviews.find((r) => r.store === c.store && r.productId === c.productId && r.id === c.id); if (app && review && !known.has(`${c.store}\n${c.id}\n${c.at}`)) out.push({ kind: 'changed', app, store: c.store, review, was: c.rating }); }
-  // Like the reviews: what the first read of a store brings is history. The newest two are enough.
+  // Like the reviews: what the first read of a store brings is history, and so is a day long ago. The newest two are enough.
   const had = new Set(before.history.days.map((d) => `${d.store}\n${d.productId}`)), told = new Set(moments(before).map(momentKey));
-  for (const m of moments(after).filter((x) => had.has(`${x.store}\n${x.productId}`) && x.kind !== 'review' && !told.has(momentKey(x))).slice(0, 2)) out.push({ kind: 'moment', app: name(m.store, m.productId) ?? '', moment: m });
+  for (const m of moments(after).filter((x) => had.has(`${x.store}\n${x.productId}`) && x.kind !== 'review' && x.at && x.day > shift(after.now.slice(0, 10), -21) && !told.has(momentKey(x))).slice(0, 2)) out.push({ kind: 'moment', app: name(m.store, m.productId) ?? '', moment: m });
   return out;
 }

@@ -1,6 +1,6 @@
 // The window. It holds no secret and no rule: it asks the desk for the board, works out the pages with src/core/views and
 // draws them. Text from the stores is always escaped.
-import { moments, type Moment } from '../core/firsts.ts';
+import { complete, moments, type Moment } from '../core/firsts.ts';
 import { news } from '../core/news.ts';
 import { since } from '../core/since.ts';
 import type { Report } from '../core/sync.ts';
@@ -27,7 +27,7 @@ document.documentElement.lang = lang;
 
 
 const HOME: Record<string, string> = { 'app-store': 'https://appstoreconnect.apple.com/apps', 'google-play': 'https://play.google.com/console' };
-const see = { app: null as number | null, page: 'today' as Page, span: 30, store: '', country: '', previous: false, stars: '' as '' | 'open' | 'all' | 'low' | 'changed', review: '' };
+const see = { app: null as number | null, page: 'today' as Page, span: 30, store: '', country: '', previous: false, firsts: false, stars: '' as '' | 'open' | 'all' | 'low' | 'changed', review: '' };
 let data: Data, busy = false, charts: { id: string; input: ChartInput }[] = [];
 
 const icon = (d: string, size = 26) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
@@ -82,7 +82,7 @@ const empty = (b: string, p: string) => `<div class="empty">${icon(ICON.connecti
 const seg = () => `<div class="seg" role="group">${[7, 30, 90].map((n) => `<button data-span="${n}" aria-pressed="${see.span === n}">${t('days', { n })}</button>`).join('')}</div>`;
 
 /** The little sign in front of it: the country, the number, or what kind of record. */
-const plate = (m: Moment): string => { const x = m.kind === 'place' ? m.country.slice(0, 3) : m.kind === 'total' ? num(m.count) : m.kind === 'review' ? '★' : ''; return `<i class="plate" aria-hidden="true"${x.length > 2 ? ` data-long="${x.length}"` : ''}>${x ? esc(x) : icon(m.kind === 'week' ? '<path d="M4 20V13M9.3 20V9M14.7 20V11M20 20V4"/>' : '<path d="M12 20V5M6 11l6-6 6 6"/>', 22)}</i>`; };
+const plate = (m: Moment): string => { const x = m.kind === 'place' ? m.country.slice(0, 3) : m.kind === 'first' ? '1' : m.kind === 'total' ? num(m.count) : m.kind === 'review' ? '★' : ''; return `<i class="plate" aria-hidden="true"${x.length > 2 ? ` data-long="${x.length}"` : ''}>${x ? esc(x) : icon(m.kind === 'week' ? '<path d="M4 20V13M9.3 20V9M14.7 20V11M20 20V4"/>' : '<path d="M12 20V5M6 11l6-6 6 6"/>', 22)}</i>`; };
 const range = (a: string, b: string): string => (a === b ? date(a) : `${date(a)} – ${date(b)}`);
 /** What came while the user was away. Nothing on the very first visit. */
 function away(): string {
@@ -99,9 +99,15 @@ function away(): string {
   ], ago = say.ago(s.from, data.now);
   return `<h2>${t('sinceTitle')}<small>${ago}</small></h2>${rows.length ? `<ul class="rows">${rows.slice(0, 8).map(([a, b, p, k]) => `<li>${tile(a)}<div><b>${esc(b)}</b><p class="two">${esc(p)}</p></div>${k}</li>`).join('')}</ul>${rows.length > 8 ? `<p class="note" style="margin-top:10px">${t('sinceMore', { n: rows.length - 8 })}</p>` : ''}` : `<p class="note">${t('sinceNone')}</p>`}`;
 }
+/** How many of them fit without scrolling past everything else. */
+const FEW = 8;
 function firsts(): string {
-  const all = moments(data).filter((m) => (see.app === null || m.appId === see.app) && (!see.store || m.store === see.store)), start = data.history.days.filter((d) => !see.store || d.store === see.store).map((d) => d.day).sort()[0];
-  return all.length && start ? `<h2>${t('firsts')}</h2><ul class="firsts">${all.slice(0, 8).map((m) => `<li>${plate(m)}<div><b>${esc(said(m))}</b><span>${data.apps.length > 1 && see.app === null ? `${esc(appName(m.appId))}, ` : ''}${storeName(m.store)}, ${m.kind === 'week' ? range(m.day, shift(m.day, 6)) : date(m.day)}</span></div></li>`).join('')}</ul><p class="note" style="margin-top:10px">${t('firstsFrom', { d: date(start) })}</p>` : '';
+  const shown = data.products.filter((p) => (see.app === null || p.appId === see.app) && (!see.store || p.store === see.store) && data.history.days.some((d) => d.store === p.store && d.productId === p.id));
+  const all = moments(data).filter((m) => shown.some((p) => p.store === m.store && p.id === m.productId)), start = data.history.days.filter((d) => shown.some((p) => p.store === d.store && p.id === d.productId)).map((d) => d.day).sort()[0]; if (!all.length || !start) return '';
+  // The big ones come first: every new country would push them out of sight.
+  const small = (m: Moment) => m.kind === 'place' || m.kind === 'review', few = new Set([...all.filter((m) => !small(m)), ...all.filter(small)].slice(0, FEW));
+  const list = all.filter((m) => see.firsts || few.has(m)).map((m) => `<li>${plate(m)}<div><b>${esc(said(m))}</b><span>${data.apps.length > 1 && see.app === null ? `${esc(appName(m.appId))}, ` : ''}${storeName(m.store)}, ${m.kind === 'week' ? range(m.day, shift(m.day, 6)) : date(m.day)}</span></div></li>`).join('');
+  return `<h2>${t('firsts')}</h2><ul class="firsts">${list}</ul>${all.length > FEW ? `<div class="line"><button class="btn soft" id="firsts" aria-expanded="${see.firsts}">${see.firsts ? t('showLess') : t('showAll', { n: all.length })}</button></div>` : ''}<p class="note" style="margin-top:10px">${shown.every((p) => complete(data, p)) ? t('firstsAll') : t('firstsFrom', { d: date(start) })}</p>`;
 }
 
 /** In the place of a number nobody knows yet. */
@@ -347,6 +353,7 @@ document.addEventListener('click', (e) => {
   if (v.fill) return fill(Number(v.fill));
   if (b.id === 'refresh') return void refresh(true);
   if (b.id === 'previous') see.previous = !see.previous;
+  if (b.id === 'firsts') see.firsts = !see.firsts;
   if (v.pick !== undefined) see.app = v.pick ? Number(v.pick) : null;
   if (v.app) see.app = Number(v.app);
   if (v.span) see.span = Number(v.span);
