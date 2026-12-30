@@ -1,4 +1,4 @@
-// Pictures of the real app on Windows, for the Microsoft Store. The page of WebView2 is driven through its debugging port (a policy of the machine, set by the workflow),
+// Pictures of the real app on Windows, for the Microsoft Store. The page of WebView2 is driven through its debugging port,
 // with made up apps only. Used by .github/workflows/windows-try.yml:
 //   node tools/winshots.ts <Appano.exe>   -> store/win/raw/<lang>/N.png (2480 x 1640, the page without the frame of the window)
 import { spawn, spawnSync } from 'node:child_process';
@@ -27,6 +27,8 @@ const line = async (): Promise<{ ask: (method: string, params?: object) => Promi
 
 for (const lang of ['en-US', 'tr']) {
   const out = `store/win/raw/${lang}`, home = mkdtempSync(join(tmpdir(), 'appano-')); mkdirSync(out, { recursive: true });
+  // The arguments of WebView2 come from a policy of the machine: the door, and the language of its own date fields.
+  spawnSync('reg', ['add', 'HKLM\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments', '/v', 'Appano.exe', '/t', 'REG_SZ', '/d', `--remote-debugging-port=${PORT} --remote-allow-origins=* --lang=${lang}`, '/f'], { stdio: 'inherit' });
   const app = spawn(exe, { env: { ...process.env, APPANO_DB: join(home, 'appano.db'), WEBVIEW2_USER_DATA_FOLDER: join(home, 'view') }, stdio: 'inherit' });
   app.on('exit', (code, signal) => console.log('Appano is gone', code, signal));
   try {

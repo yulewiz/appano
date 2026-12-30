@@ -62,7 +62,6 @@ jobs:
         run: |
           $pack = Get-ChildItem pack -Recurse -Filter *.msix | Select-Object -First 1
           Expand-Archive $pack.FullName app
-          foreach ($root in 'HKLM', 'HKCU') { reg add "$root\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments" /v Appano.exe /t REG_SZ /d "--remote-debugging-port=9333 --remote-allow-origins=*" /f }
           node tools/winshots.ts "$pwd\app\Appano.exe"
       - uses: actions/upload-artifact@v4
         if: always()
