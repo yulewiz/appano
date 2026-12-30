@@ -346,6 +346,7 @@ test('the whole life of an app is here: its first download, every step, and none
   const b = await board(db, now), all = moments(b).map((x) => [x.kind, 'count' in x ? x.count : 'country' in x ? x.country : '', x.day]);
   assert.deepEqual(all.filter((x) => x[0] !== 'week'), [['place', 'JP', '2026-12-20'], ['total', 50, '2026-11-09'], ['total', 25, '2026-10-15'], ['total', 10, '2026-09-30'], ['place', 'TR', '2026-09-21'], ['first', '', '2026-09-21']]);
   assert.deepEqual([since(b, null)!.downloads, since(b, null)!.moments], [[], []], 'history that is only read now is not new'); assert.ok(complete(b, b.products[0]));
+  const burst = B([m('2026-12-01', 0), m('2026-12-02', 30)]); burst.products[0].asked = '2026-06-18'; assert.deepEqual(moments(burst).map((x) => ('count' in x ? x.count : x.kind)), [25, 10, 'first'], 'on one day the biggest is on top');
   // Going back once more brings no news either.
   await go(1); assert.deepEqual(since(await board(db, now), null)!.downloads, []); assert.deepEqual(news(b, await board(db, now)), []);
   await db.run("UPDATE releases SET created_at = '2024-01-01T00:00:00Z'"); const old = await board(db, now); assert.ok(!complete(old, old.products[0])); assert.ok(!moments(old).some((x) => x.kind === 'first'), 'an app from years ago had its first one long before');

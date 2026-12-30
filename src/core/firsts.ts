@@ -41,6 +41,8 @@ export function moments(b: Board): Moment[] {
   }
   // Of the records only the newest one is still true.
   const last = new Map(out.filter((m) => m.kind === 'day' || m.kind === 'week').map((m) => [`${m.store}\n${m.productId}\n${m.kind}`, m]));
-  return out.filter((m) => (m.kind !== 'day' && m.kind !== 'week') || last.get(`${m.store}\n${m.productId}\n${m.kind}`) === m).sort((x, y) => y.day.localeCompare(x.day) || Number(x.kind === 'first') - Number(y.kind === 'first'));
+  return out.filter((m) => (m.kind !== 'day' && m.kind !== 'week') || last.get(`${m.store}\n${m.productId}\n${m.kind}`) === m).sort((x, y) => y.day.localeCompare(x.day) || size(y) - size(x));
 }
+/** On the same day the bigger one is on top, and the very first one comes last. */
+const size = (m: Moment): number => (m.kind === 'first' ? -1 : 'count' in m ? m.count : 0);
 export const momentKey = (m: Moment): string => [m.store, m.productId, m.kind, 'country' in m ? m.country : 'count' in m ? m.count : '', m.day].join('\n');

@@ -49,5 +49,5 @@ test('a first is told once, the first read of a store stays quiet, a change of a
   const db = await open(), empty = await board(db, T(0)); await saveRows(db, [...Array(20)].map((_, i) => m(shift('2026-12-01', i), 2)), T(0)); await saveRows(db, [rv('1', 1, 'x')], T(0));
   const a = await board(db, T(0)); assert.deepEqual(news(empty, a).filter((x) => x.kind === 'moment'), []);
   await saveRows(db, [m('2026-12-21', 11, 'JP'), rv('1', 4, 'x')], T(5)); const b = await board(db, T(5)), told = news(a, b);
-  assert.deepEqual(told.map((x) => (x.kind === 'moment' ? x.moment.kind : x.kind)), ['changed', 'place', 'total']); assert.deepEqual(news(b, b), []);
+  assert.deepEqual(told.map((x) => (x.kind === 'moment' ? x.moment.kind : x.kind)), ['changed', 'total', 'day']); assert.deepEqual(news(b, b), []);
 });

@@ -100,12 +100,12 @@ function away(): string {
   return `<h2>${t('sinceTitle')}<small>${ago}</small></h2>${rows.length ? `<ul class="rows">${rows.slice(0, 8).map(([a, b, p, k]) => `<li>${tile(a)}<div><b>${esc(b)}</b><p class="two">${esc(p)}</p></div>${k}</li>`).join('')}</ul>${rows.length > 8 ? `<p class="note" style="margin-top:10px">${t('sinceMore', { n: rows.length - 8 })}</p>` : ''}` : `<p class="note">${t('sinceNone')}</p>`}`;
 }
 /** How many of them fit without scrolling past everything else. */
-const FEW = 8;
+const FEW = 10, RANK: Moment['kind'][] = ['first', 'week', 'day', 'total', 'review', 'place'];
 function firsts(): string {
   const shown = data.products.filter((p) => (see.app === null || p.appId === see.app) && (!see.store || p.store === see.store) && data.history.days.some((d) => d.store === p.store && d.productId === p.id));
   const all = moments(data).filter((m) => shown.some((p) => p.store === m.store && p.id === m.productId)), start = data.history.days.filter((d) => shown.some((p) => p.store === d.store && p.id === d.productId)).map((d) => d.day).sort()[0]; if (!all.length || !start) return '';
   // The big ones come first: every new country would push them out of sight.
-  const small = (m: Moment) => m.kind === 'place' || m.kind === 'review', few = new Set([...all.filter((m) => !small(m)), ...all.filter(small)].slice(0, FEW));
+  const few = new Set([...all].sort((x, y) => RANK.indexOf(x.kind) - RANK.indexOf(y.kind)).slice(0, FEW));
   const list = all.filter((m) => see.firsts || few.has(m)).map((m) => `<li>${plate(m)}<div><b>${esc(said(m))}</b><span>${data.apps.length > 1 && see.app === null ? `${esc(appName(m.appId))}, ` : ''}${storeName(m.store)}, ${m.kind === 'week' ? range(m.day, shift(m.day, 6)) : date(m.day)}</span></div></li>`).join('');
   return `<h2>${t('firsts')}</h2><ul class="firsts">${list}</ul>${all.length > FEW ? `<div class="line"><button class="btn soft" id="firsts" aria-expanded="${see.firsts}">${see.firsts ? t('showLess') : t('showAll', { n: all.length })}</button></div>` : ''}<p class="note" style="margin-top:10px">${shown.every((p) => complete(data, p)) ? t('firstsAll') : t('firstsFrom', { d: date(start) })}</p>`;
 }
