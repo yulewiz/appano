@@ -18,8 +18,8 @@ ask() { xcrun notarytool submit "$1" --key "$ASC_KEY_PATH" --key-id "$ASC_KEY_ID
 codesign --force --options runtime --timestamp --sign "$ID" --keychain "$KEYCHAIN" "$APP"
 codesign --verify --deep --strict "$APP"
 ditto -c -k --keepParent "$APP" "$OUT/check.zip"; ask "$OUT/check.zip"; xcrun stapler staple -q "$APP"
-# Tauri's own script lays out the window: a road from Appano to the Applications folder. Any earlier `tauri build --bundles dmg` left it here.
-bash src-tauri/target/release/bundle/dmg/bundle_dmg.sh --volname Appano --background src-tauri/dmg/background.tiff --window-size 660 432 --icon-size 112 \
+# Tauri's own script lays out the window: a road from Appano to the Applications folder.
+node tools/dmg.ts "$OUT/make"; bash "$OUT/make/bundle_dmg.sh" --volname Appano --background src-tauri/dmg/background.tiff --window-size 660 432 --icon-size 112 \
   --icon Appano.app 180 189 --hide-extension Appano.app --app-drop-link 480 189 "$DMG" "$OUT/dmg" >/dev/null 2>&1
 codesign --force --timestamp --sign "$ID" --keychain "$KEYCHAIN" "$DMG"
 ask "$DMG"; xcrun stapler staple -q "$DMG"
