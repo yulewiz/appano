@@ -37,7 +37,9 @@ for (const lang of ['en-US', 'tr']) {
     // The language of the page comes from the browser, set for certain before the page starts again.
     await ask('Emulation.setUserAgentOverride', { userAgent: await run('navigator.userAgent'), acceptLanguage: lang });
     await ask('Emulation.setDeviceMetricsOverride', { width: 1240, height: 820, deviceScaleFactor: 2, mobile: false });
-    await ask('Page.enable'); await ask('Page.reload'); await wait(5000);
+    // The first page is ready when it offers the made up apps.
+    const ready = async () => { for (let i = 0; i < 30; i++) { if (await run(`!!document.querySelector('[data-demo=on]')`)) return; await wait(500); } throw new Error('The first page stayed empty: ' + await run('document.documentElement.outerHTML.slice(0, 1500)')); };
+    await ask('Page.enable'); await ready(); await ask('Page.reload'); await wait(1500); await ready();
     console.log(await run('document.documentElement.lang + " " + navigator.language'));
     await run(light); await shot(6);
     await run(`document.querySelector('[data-demo=on]').click(); 1`); await wait(2000); await run(light); await shot(1);
