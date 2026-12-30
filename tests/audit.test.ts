@@ -306,6 +306,8 @@ test('two apps of one account ask for each report once', async () => {
 test('an app that came later has its own average, and no downloads before it was there', () => {
   const two = { products: [{ ...P, sourceId: 1, appId: 1 }, { ...P, id: '2', sourceId: 1, appId: 2 }] } as Partial<Board>, w = period(B([...run('s', '2026-12-28', 14, 1), ...run('s', '2026-12-28', 2, 10, { productId: '2' })], two), null, 7)!;
   assert.equal(w.average, 11); assert.equal(w.earlier, 7);
+  // The store was asked for older days and had none: before that there was nothing.
+  const b = B(run('s', '2026-12-28', 10, 2)); assert.equal(period(b, 1, 7)!.earlier, null); b.products[0].asked = '2026-06-18'; assert.deepEqual([period(b, 1, 7)!.earlier, period(b, 1, 30)!.average], [6, 2]);
 });
 
 test('countries of an app that has been quiet for a year are still there', async () => {

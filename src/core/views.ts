@@ -84,7 +84,8 @@ function told(b: Board, appId: number | null, country = ''): Told[] {
     const mine = (x: { store: string; productId: string }) => x.store === p.store && x.productId === p.id, all = b.history.days.filter(mine), by = new Map<string, number>(); if (!all.length) continue;
     if (country) { for (const m of b.metrics) if (mine(m) && DOWNLOAD.has(m.name) && m.dims?.country === country) by.set(m.day, (by.get(m.day) ?? 0) + m.value); } else for (const d of all) by.set(d.day, d.value);
     const line = all.map((d) => d.day).sort(), s = out.find((x) => x.store === p.store) ?? out[out.push({ store: p.store, first: line[0], apps: [] }) - 1];
-    if (line[0] < s.first) s.first = line[0];
+    // Asked for older days, the store had none: there were no downloads yet.
+    for (const d of [line[0], p.asked ?? line[0]]) if (d < s.first) s.first = d;
     s.apps.push({ id: p.id, first: line[0], last: line.at(-1)!, by });
   }
   return out.sort((x, y) => x.store.localeCompare(y.store));

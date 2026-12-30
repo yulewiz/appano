@@ -117,7 +117,7 @@ async function installs(ctx: Context, p: Product, since: string): Promise<Metric
     // A day with updates but without a download is a real zero too.
     return rows.some((m) => m.name === 'installs.first') ? rows : [...rows, { type: 'metric', store: 'app-store', productId: p.id, day, name: 'installs.first', value: 0, complete: r.status !== 404 }];
   };
-  for (let i = 0; i < days.length; i += 6) out.push(...(await Promise.all(days.slice(i, i + 6).map(one))));
+  for (let i = 0; i < days.length; i += 12) out.push(...(await Promise.all(days.slice(i, i + 12).map(one))));
   return out.flat();
 }
 
