@@ -29,6 +29,11 @@ jobs:
         run: |
           $exe = Get-ChildItem src-tauri/target/release/*.exe | Where-Object Name -like 'appano*' | Select-Object -First 1
           ./tools/msix.ps1 $exe.FullName
+      - name: Photograph it with made up apps
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem src-tauri/target/release/*.exe | Where-Object Name -like 'appano*' | Select-Object -First 1
+          node tools/winshots.ts $exe.FullName
       - name: Install a copy signed for this machine only, start it, take a picture
         shell: pwsh
         run: |
@@ -64,3 +69,4 @@ jobs:
             src-tauri/target/msix/*.msix
             src-tauri/target/msix/in/AppxManifest.xml
             window.png
+            store/win/raw/**
