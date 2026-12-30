@@ -1,5 +1,5 @@
 // Pictures of the real app on Windows, for the Microsoft Store. The page of WebView2 is driven through its debugging port,
-// with made up apps only. Used by .github/workflows/windows-store.yml:
+// with made up apps only. Used by .github/workflows/windows-try.yml:
 //   node tools/winshots.ts <Appano.exe>   -> store/win/raw/<lang>/N.png (2480 x 1640, the page without the frame of the window)
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
@@ -21,12 +21,14 @@ const line = async (): Promise<{ ask: (method: string, params?: object) => Promi
     }
     await wait(500);
   }
+  spawnSync('powershell', ['-Command', `Get-CimInstance Win32_Process | Where-Object Name -match 'appano|webview2' | Format-List Name, ProcessId, CommandLine | Out-String -Width 2000; netstat -ano | Select-String ${PORT}`], { stdio: 'inherit' });
   throw new Error('The window did not open its door');
 };
 
 for (const lang of ['en-US', 'tr']) {
   const out = `store/win/raw/${lang}`, home = mkdtempSync(join(tmpdir(), 'appano-')); mkdirSync(out, { recursive: true });
   const app = spawn(exe, { env: { ...process.env, APPANO_DB: join(home, 'appano.db'), WEBVIEW2_USER_DATA_FOLDER: join(home, 'view'), WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT} --lang=${lang}` }, stdio: 'inherit' });
+  app.on('exit', (code, signal) => console.log('Appano is gone', code, signal));
   try {
     const { ask, close } = await line();
     const run = async (js: string) => { const r = await ask('Runtime.evaluate', { expression: js, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(`${js}: ${r.exceptionDetails.exception?.description ?? r.exceptionDetails.text}`); await wait(900); return r.result.value; };

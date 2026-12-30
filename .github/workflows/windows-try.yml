@@ -1,0 +1,68 @@
+# Installs a package of windows-store.yml on a clean Windows, starts it and photographs it with made up apps. By hand, with the number of that run.
+name: Windows try
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: The run of "Windows store" that made the package
+        required: true
+permissions:
+  contents: read
+  actions: read
+env:
+  MSIX_NAME: ${{ secrets.MSIX_NAME }}
+  MSIX_PUBLISHER: ${{ secrets.MSIX_PUBLISHER }}
+jobs:
+  install:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: windows-store, path: pack, run-id: "${{ inputs.run }}", github-token: "${{ github.token }}" }
+      - name: Install a copy signed for this machine only, start it, take a picture
+        shell: powershell
+        run: |
+          $pack = Get-ChildItem pack -Recurse -Filter *.msix | Select-Object -First 1
+          $try = "$pwd\try.msix"; Copy-Item $pack.FullName $try
+          $sdk = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\signtool.exe" | Select-Object -Last 1
+          $c = New-SelfSignedCertificate -Type Custom -KeyUsage DigitalSignature -Subject $env:MSIX_PUBLISHER -FriendlyName try -CertStoreLocation Cert:\CurrentUser\My -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}')
+          Export-Certificate -Cert $c -FilePath try.cer | Out-Null
+          Import-Certificate try.cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
+          & $sdk.FullName sign /fd SHA256 /sha1 $c.Thumbprint $try
+          if ($LASTEXITCODE) { throw 'not signed' }
+          Add-AppxPackage $try
+          $a = Get-AppxPackage $env:MSIX_NAME
+          $a | Format-List Name, Version, Architecture, PackageFamilyName, SignatureKind
+          Start-Process "shell:AppsFolder\$($a.PackageFamilyName)!Appano"
+          Start-Sleep 20
+          Start-Process "shell:AppsFolder\$($a.PackageFamilyName)!Appano"
+          Start-Sleep 5
+          $n = @(Get-Process appano -ErrorAction SilentlyContinue).Count
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $p = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($p).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $p.Save("$pwd\window.png")
+          if ($n -ne 1) { throw "$n Appano are running" }
+          Get-Process appano | Stop-Process
+          Remove-AppxPackage $a.PackageFullName
+          if (Get-AppxPackage $env:MSIX_NAME) { throw 'it is still installed' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: windows-try, path: window.png }
+  photograph:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: actions/download-artifact@v4
+        with: { name: windows-store, path: pack, run-id: "${{ inputs.run }}", github-token: "${{ github.token }}" }
+      - shell: pwsh
+        run: |
+          $pack = Get-ChildItem pack -Recurse -Filter *.msix | Select-Object -First 1
+          Expand-Archive $pack.FullName app
+          node tools/winshots.ts "$pwd\app\Appano.exe"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: windows-shots, path: "store/win/raw/**" }
