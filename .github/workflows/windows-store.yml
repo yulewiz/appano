@@ -1,0 +1,66 @@
+# Builds the package for the Microsoft Store and starts it once on a clean Windows. By hand (Actions, Run workflow).
+# The three MSIX_ values of Partner Center are repository secrets.
+name: Windows store
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  MSIX_NAME: ${{ secrets.MSIX_NAME }}
+  MSIX_PUBLISHER: ${{ secrets.MSIX_PUBLISHER }}
+  MSIX_DISPLAY: ${{ secrets.MSIX_DISPLAY }}
+jobs:
+  package:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - run: npm test
+      - run: npx tauri build --no-bundle
+      - name: Pack it
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem src-tauri/target/release/*.exe | Where-Object Name -like 'appano*' | Select-Object -First 1
+          ./tools/msix.ps1 $exe.FullName
+      - name: Install a copy signed for this machine only, start it, take a picture
+        shell: pwsh
+        run: |
+          $pack = Get-ChildItem src-tauri/target/msix/*.msix | Select-Object -First 1
+          $try = "$pwd\try.msix"; Copy-Item $pack.FullName $try
+          $sdk = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\signtool.exe" | Select-Object -Last 1
+          $c = New-SelfSignedCertificate -Type Custom -KeyUsage DigitalSignature -Subject $env:MSIX_PUBLISHER -FriendlyName try -CertStoreLocation Cert:\CurrentUser\My -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}')
+          Export-Certificate $c -FilePath try.cer | Out-Null
+          Import-Certificate try.cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
+          & $sdk.FullName sign /fd SHA256 /sha1 $c.Thumbprint $try
+          Add-AppxPackage $try
+          $a = Get-AppxPackage $env:MSIX_NAME
+          $a | Format-List Name, Version, Architecture, PackageFamilyName, SignatureKind
+          Start-Process "shell:AppsFolder\$($a.PackageFamilyName)!Appano"
+          Start-Sleep 20
+          Start-Process "shell:AppsFolder\$($a.PackageFamilyName)!Appano"
+          Start-Sleep 5
+          $n = @(Get-Process appano -ErrorAction SilentlyContinue).Count
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $p = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($p).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $p.Save("$pwd\window.png")
+          if ($n -ne 1) { throw "$n Appano are running" }
+          Get-Process appano | Stop-Process
+          Remove-AppxPackage $a.PackageFullName
+          if (Get-AppxPackage $env:MSIX_NAME) { throw 'it is still installed' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-store
+          path: |
+            src-tauri/target/msix/*.msix
+            src-tauri/target/msix/in/AppxManifest.xml
+            window.png

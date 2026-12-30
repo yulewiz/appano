@@ -67,6 +67,8 @@ tauri-plugin-notification = "2"
 # Closing the window leaves Appano in the tray: starting it again has to show that one, not open a second.
 [target.'cfg(windows)'.dependencies]
 tauri-plugin-single-instance = "2"
+# The notification of an Appano from the Microsoft Store, see notify in src/lib.rs.
+tauri-winrt-notification = "0.8"
 
 # Looking for news while Appano is closed, see src/wake.rs.
 [target.'cfg(target_os = "ios")'.dependencies]

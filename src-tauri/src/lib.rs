@@ -214,9 +214,28 @@ fn platform() -> &'static str {
     std::env::consts::OS
 }
 
+/// The name Windows gives an Appano from the Microsoft Store. It shows a notification only under that name.
+/// The Appano of the installer has none.
+#[cfg(windows)]
+fn store_id() -> Option<String> {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetCurrentApplicationUserModelId(length: *mut u32, id: *mut u16) -> i32;
+    }
+    let mut id = [0u16; 130];
+    let mut n = id.len() as u32;
+    // SAFETY: the buffer has the longest length Windows allows, and n says so.
+    let ok = unsafe { GetCurrentApplicationUserModelId(&mut n, id.as_mut_ptr()) } == 0;
+    (ok && n > 1).then(|| String::from_utf16_lossy(&id[..n as usize - 1]))
+}
+
 #[cfg(desktop)]
 #[tauri::command]
 fn notify(app: AppHandle, title: String, body: String) -> Result<(), String> {
+    #[cfg(windows)]
+    if let Some(id) = store_id() {
+        return tauri_winrt_notification::Toast::new(&id).title(&title).text1(&body).show().map_err(|e| e.to_string());
+    }
     app.notification().builder().title(title).body(body).show().map_err(|e| e.to_string())
 }
 /// On a phone src/wake.rs speaks.
