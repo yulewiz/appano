@@ -52,6 +52,7 @@ test('hidden numbers are nowhere on the card, a small difference gets no percent
   const c = of(world('2026-12-20'), '2.0'), look = { app: '<b>A', store: 'S', hide: true, say };
   assert.deepEqual(facts(c, look).map((f) => f.name), ['New reviews']); assert.doesNotMatch(page(c, look).replace(/<svg.*<\/svg>/, ''), /21|44|14 in/); assert.match(page(c, look), /&#60;b&#62;A/);
   assert.deepEqual(facts(c, { ...look, hide: false }).map((f) => f.big), ['21', '44', '0']); assert.match(notes(c, look, (s) => s), /may be chance/);
+  const odd = notes({ ...c, n: 7, before: 363, after: 675 }, look, (s) => s); assert.match(odd, /51\.9.*96\.4.*\+44\.5/, 'the difference of the two numbers that stand there');
   assert.deepEqual(facts({ ...c, few: false }, look)[0].big, '+50%');
 });
 test('the day the user typed stays, a reader that learned more goes back once', async () => {

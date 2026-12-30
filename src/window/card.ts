@@ -32,9 +32,9 @@ ${known ? `<svg viewBox="0 0 450 104" role="img" aria-label="${t('total')}">${b.
 <dl>${facts(c, o).map((f) => `<div><dt>${esc(f.name)}</dt><dd>${esc(f.big)}<small>${esc(f.small)}</small></dd></div>`).join('')}</dl><footer><span>${t('card')}</span><span>Appano</span></footer></div>`;
 }
 
-/** The comparison in a table and what can not be read out of it. */
+/** The comparison in a table and what can not be read out of it. A difference is taken from the numbers as they are written: 51.9 and 96.4 are 44.5 apart. */
 export function notes(c: Card, o: CardLook, storeName: (s: string) => string): string {
-  const { t, num, date } = o.say, r = c.released, diff = (a: number, b: number, d = 0) => `${a > b ? '+' : a < b ? '−' : ''}${num(Math.abs(a - b), d)}`, out: string[] = [];
+  const { t, num, date } = o.say, r = c.released, diff = (x: number, y: number, d = 0) => { const [a, b] = [x, y].map((v) => Math.round(v * 10 ** d)); return `${a > b ? '+' : a < b ? '−' : ''}${num(Math.abs(a - b) / 10 ** d, d)}`; }, out: string[] = [];
   if (!r) return `<p class="note">${t('cardNone')}</p>`;
   const table = c.n && c.before !== null ? `<table><thead><tr><th></th><th class="n">${t('cardPrev', { n: c.n })}</th><th class="n">${t('cardNext', { n: c.n })}</th><th class="n">${t('diff')}</th></tr></thead><tbody><tr><td>${t('total')}</td><td class="n">${num(c.before)}</td><td class="n"><b>${num(c.after)}</b></td><td class="n">${diff(c.after, c.before)}</td></tr><tr><td>${t('average')}</td><td class="n">${num(c.before / c.n, 1)}</td><td class="n"><b>${num(c.after / c.n, 1)}</b></td><td class="n">${diff(c.after / c.n, c.before / c.n, 1)}</td></tr></tbody></table>` : '';
   if (!c.n) out.push(t(c.daily.some((d) => d.value !== null) ? 'cardWait' : 'cardNoNumbers'));

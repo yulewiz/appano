@@ -128,7 +128,7 @@ export const appStore: Connector = {
     { key: 'privateKey', label: 'API key file (.p8)', kind: 'file', secret: true },
     { key: 'keyId', label: 'Key ID', kind: 'text', secret: false },
     { key: 'issuerId', label: 'Issuer ID', kind: 'text', secret: false },
-    { key: 'vendorNumber', label: 'Vendor number', kind: 'text', secret: false, optional: true, help: 'Only for downloads. App Store Connect, Payments and Financial Reports, top left.' },
+    { key: 'vendorNumber', label: 'Vendor number', kind: 'number', secret: false, optional: true, help: 'Only for downloads. App Store Connect, Payments and Financial Reports, top left.' },
   ],
   steps: ['In App Store Connect open Users and Access, then Integrations.', 'Create a new API key. For downloads it needs a role that can see sales reports.', 'Drop the .p8 file here and paste the two IDs.', 'For downloads, add your vendor number.'],
   capabilities: ['releases', 'reviews', 'installs'], everyMinutes: 60, historyDays: 365,

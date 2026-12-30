@@ -6,7 +6,7 @@
 export type Capability = 'releases' | 'reviews' | 'installs' | 'revenue' | 'usage' | 'crashes' | 'posts' | 'site';
 
 /** What the user types in. `secret` fields go to the system keychain, never to the database or a log. */
-export interface Field { key: string; label: string; kind: 'text' | 'file'; secret: boolean; optional?: boolean; help?: string }
+export interface Field { key: string; label: string; kind: 'text' | 'number' | 'file'; secret: boolean; optional?: boolean; help?: string }
 
 /** How the host signs requests. Fields are referred to by key. */
 export type Auth =
