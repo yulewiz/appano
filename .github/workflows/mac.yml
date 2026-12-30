@@ -6,6 +6,10 @@ on:
       runner:
         description: Which Mac of GitHub builds it. macos-15-intel often has no queue; the program is the same.
         default: macos-latest
+      try:
+        description: With the door for trying it without hands (src/peek.rs). Never for people.
+        type: boolean
+        default: false
   push:
     tags: ['v*']
 permissions:
@@ -26,10 +30,10 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm test
-      - run: npx tauri build --bundles app --target universal-apple-darwin
+      - run: npx tauri build --bundles app --target universal-apple-darwin ${{ inputs.try && '--features peek' || '' }}
       - run: lipo -archs src-tauri/target/universal-apple-darwin/release/bundle/macos/Appano.app/Contents/MacOS/*
       - run: ditto -c -k --keepParent src-tauri/target/universal-apple-darwin/release/bundle/macos/Appano.app Appano.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: mac
+          name: ${{ inputs.try && 'mac-try' || 'mac' }}
           path: Appano.zip
