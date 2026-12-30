@@ -35,15 +35,16 @@ jobs:
           $exe = Get-ChildItem src-tauri/target/release/*.exe | Where-Object Name -like 'appano*' | Select-Object -First 1
           node tools/winshots.ts $exe.FullName
       - name: Install a copy signed for this machine only, start it, take a picture
-        shell: pwsh
+        shell: powershell
         run: |
           $pack = Get-ChildItem src-tauri/target/msix/*.msix | Select-Object -First 1
           $try = "$pwd\try.msix"; Copy-Item $pack.FullName $try
           $sdk = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\signtool.exe" | Select-Object -Last 1
           $c = New-SelfSignedCertificate -Type Custom -KeyUsage DigitalSignature -Subject $env:MSIX_PUBLISHER -FriendlyName try -CertStoreLocation Cert:\CurrentUser\My -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}')
-          Export-Certificate $c -FilePath try.cer | Out-Null
+          Export-Certificate -Cert $c -FilePath try.cer | Out-Null
           Import-Certificate try.cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
           & $sdk.FullName sign /fd SHA256 /sha1 $c.Thumbprint $try
+          if ($LASTEXITCODE) { throw 'not signed' }
           Add-AppxPackage $try
           $a = Get-AppxPackage $env:MSIX_NAME
           $a | Format-List Name, Version, Architecture, PackageFamilyName, SignatureKind
