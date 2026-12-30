@@ -14,5 +14,13 @@
     "It tells you when something is new",
     "Your keys stay on your phone"
   ],
-  "say": "Inkwell 3.1 is approved|App Store. It waits for you to release it."
+  "say": "Inkwell 3.1 is approved|App Store. It waits for you to release it.",
+  "macShots": [
+    "Every app you ship, on one board",
+    "Where each version stands",
+    "Downloads by day and by country",
+    "Reviews without a reply come first",
+    "Before and after a release",
+    "Your keys stay on your Mac"
+  ]
 }
