@@ -219,7 +219,7 @@ fn platform() -> &'static str {
 #[cfg(windows)]
 fn store_id() -> Option<String> {
     #[link(name = "kernel32")]
-    extern "system" {
+    unsafe extern "system" {
         fn GetCurrentApplicationUserModelId(length: *mut u32, id: *mut u16) -> i32;
     }
     let mut id = [0u16; 130];
