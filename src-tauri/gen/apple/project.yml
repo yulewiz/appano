@@ -48,6 +48,13 @@ targets:
         UILaunchStoryboardName: LaunchScreen
         UIRequiredDeviceCapabilities: [arm64, metal]
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        # Apple's newest systems only start an app that says here how its window comes to be. The class is tao's.
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations:
+            UIWindowSceneSessionRoleApplication:
+              - UISceneConfigurationName: Default Configuration
+                UISceneDelegateClassName: TaoSceneDelegate
         CFBundleDevelopmentRegion: en
         CFBundleLocalizations: [en, tr]
         CFBundleAllowMixedLocalizations: true
