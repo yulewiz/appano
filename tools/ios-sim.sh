@@ -7,7 +7,8 @@ export PATH="$HOME/.cargo/bin:$PATH" IPHONEOS_DEPLOYMENT_TARGET=17.5
 KIND="${1:-debug}"
 npm run -s build >&2
 cargo build $([ "$KIND" = release ] && echo --release) --manifest-path src-tauri/Cargo.toml --lib --target aarch64-apple-ios-sim --features tauri/custom-protocol >&2
-mkdir -p src-tauri/gen/apple/Externals/arm64/$KIND
+# The assets folder is empty, so git does not bring it along.
+mkdir -p src-tauri/gen/apple/Externals/arm64/$KIND src-tauri/gen/apple/assets
 cp src-tauri/target/aarch64-apple-ios-sim/$KIND/libappano_lib.a src-tauri/gen/apple/Externals/arm64/$KIND/libapp.a
 (cd src-tauri/gen/apple && xcodegen generate --quiet --spec project.yml)
 OUT="$PWD/src-tauri/target/ios-sim"
