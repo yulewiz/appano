@@ -1,5 +1,6 @@
 # Builds the iPhone app like the one for the store and starts it on a new iPhone and a new iPad with the newest systems.
 # `before` is the same program without the scene manifest, to see what it is good for.
+# The Macs with the newest Xcode are few: "not acquired by Runner" means none was free, start it again.
 name: iPhone try
 on:
   workflow_dispatch:
@@ -8,9 +9,9 @@ on:
 permissions:
   contents: read
 jobs:
-  build:
+  try:
     runs-on: xcode-27
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -26,34 +27,14 @@ jobs:
       - run: npm ci
       - run: sh tools/ios-sim.sh release
       - run: |
-          mkdir -p now before
-          cp -R src-tauri/target/ios-sim/Build/Products/release-iphonesimulator/Appano.app now/
-          cp -R now/Appano.app before/
+          mkdir -p before
+          cp -R src-tauri/target/ios-sim/Build/Products/release-iphonesimulator/Appano.app before/
           plutil -remove UIApplicationSceneManifest before/Appano.app/Info.plist
           codesign --force --sign - --preserve-metadata=entitlements before/Appano.app
-          tar czf apps.tgz now before
-      - uses: actions/upload-artifact@v4
-        with:
-          name: apps
-          path: apps.tgz
-  try:
-    needs: build
-    runs-on: xcode-27
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        which: [now, before]
-    continue-on-error: ${{ matrix.which == 'before' }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: apps
-      - run: sudo xcode-select -s /Applications/Xcode_27.3.app && tar xzf apps.tgz
-      - run: sh tools/ios-try.sh ${{ matrix.which }}/Appano.app out
+      - run: sh tools/ios-try.sh before/Appano.app out/before || true
+      - run: sh tools/ios-try.sh src-tauri/target/ios-sim/Build/Products/release-iphonesimulator/Appano.app out/now
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: try-${{ matrix.which }}
+          name: try
           path: out
