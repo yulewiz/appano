@@ -40,6 +40,8 @@ aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"]
 # Only for trying the app without hands, see src/peek.rs.
 [features]
 peek = ["dep:block2", "dep:objc2", "dep:objc2-web-kit"]
+# The same for the iPhone, see `trial` in src/wake.rs. Never in an app for people.
+trial = []
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = { version = "0.6", optional = true }

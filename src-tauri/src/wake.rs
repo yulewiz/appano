@@ -30,11 +30,40 @@ pub fn register() {
         let kept = NSNotificationCenter::defaultCenter().addObserverForName_object_queue_usingBlock(Some(UIApplicationDidEnterBackgroundNotification), None, None, &away);
         std::mem::forget(kept);
     }
+    #[cfg(any(debug_assertions, feature = "trial"))]
+    trial();
     #[cfg(debug_assertions)]
     // Only for trying it in the simulator, which never wakes anybody: APPANO_WAKE=1 looks, "title|words" speaks.
     if let Some(what) = std::env::var_os("APPANO_WAKE") {
         thread::spawn(move || { thread::sleep(Duration::from_secs(3)); if let Some((title, body)) = what.to_string_lossy().split_once('|') { say(title, body, 6.0) } else { eprintln!("look: {:?}", look()) } });
     }
+}
+
+/// Only for trying it in the simulator: APPANO_SCENE=1 takes the window away, as iOS does with an app in the background, and
+/// then gives the scene back, as it does when somebody opens the app again. Twice.
+#[cfg(any(debug_assertions, feature = "trial"))]
+fn trial() {
+    use objc2::{class, msg_send, runtime::AnyObject};
+    use objc2_foundation::NSOperationQueue;
+    if std::env::var_os("APPANO_SCENE").is_none() { return; }
+    thread::spawn(|| for back in [false, true, false, true] {
+        thread::sleep(Duration::from_secs(8));
+        let step = RcBlock::new(move || unsafe {
+            let Some(m) = MainThreadMarker::new() else { return };
+            let scenes: *mut AnyObject = msg_send![&UIApplication::sharedApplication(m), connectedScenes];
+            let scene: *mut AnyObject = msg_send![scenes, anyObject];
+            let delegate: *mut AnyObject = msg_send![scene, delegate];
+            let session: *mut AnyObject = msg_send![scene, session];
+            eprintln!("scene: {}", if back { "back" } else { "gone" });
+            if back {
+                let options: *mut AnyObject = msg_send![class!(UISceneConnectionOptions), new];
+                let _: () = msg_send![delegate, scene: scene, willConnectToSession: session, options: options];
+            } else {
+                let _: () = msg_send![delegate, sceneDidDisconnect: scene];
+            }
+        });
+        unsafe { NSOperationQueue::mainQueue().addOperationWithBlock(&step) };
+    });
 }
 
 /// The next time, please. A new request takes the place of the old one.

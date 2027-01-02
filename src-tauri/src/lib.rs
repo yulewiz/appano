@@ -302,6 +302,17 @@ fn data_file(app: &AppHandle) -> tauri::Result<PathBuf> {
     match std::env::var_os("APPANO_DB") { Some(p) => Ok(p.into()), None => Ok(app.path().data_dir()?.join("Appano").join("appano.db")) }
 }
 
+/// The one window of Appano.
+fn window(app: &AppHandle) -> tauri::Result<()> {
+    let w = WebviewWindowBuilder::new(app, "main", WebviewUrl::default()).on_navigation(|u| u.scheme() == "tauri" || u.host_str() == Some("tauri.localhost"));
+    // The board keeps itself fresh while the window is closed.
+    #[cfg(desktop)]
+    let w = w.title("Appano").inner_size(1240.0, 820.0).min_inner_size(420.0, 480.0).background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled);
+    #[cfg(target_os = "macos")]
+    let w = w.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true);
+    w.build().map(|_| ())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     #[cfg(target_os = "ios")]
@@ -321,13 +332,7 @@ pub fn run() {
             // One that was left behind when Appano was closed early.
             #[cfg(target_os = "macos")]
             if let Some(p) = hand_file(app.handle()) { let _ = std::fs::remove_file(p); }
-            let w = WebviewWindowBuilder::new(app, "main", WebviewUrl::default()).on_navigation(|u| u.scheme() == "tauri" || u.host_str() == Some("tauri.localhost"));
-            // The board keeps itself fresh while the window is closed.
-            #[cfg(desktop)]
-            let w = w.title("Appano").inner_size(1240.0, 820.0).min_inner_size(420.0, 480.0).background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled);
-            #[cfg(target_os = "macos")]
-            let w = w.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true);
-            w.build()?;
+            window(app.handle())?;
             #[cfg(all(feature = "peek", target_os = "macos"))]
             peek::watch(app.handle().clone());
             let handle = app.handle().clone();
@@ -352,6 +357,13 @@ pub fn run() {
         tauri::RunEvent::Reopen { .. } => show(_app),
         #[cfg(any(target_os = "macos", mobile))]
         tauri::RunEvent::Opened { urls } => arrived(_app, &urls),
+        // iOS takes the window of an app in the background away when it likes, an iPad also lets people close it. Without the
+        // first line Appano then asks for its own end, which tao 0.37 answers with a crash (tauri-apps/tao#1490).
+        #[cfg(target_os = "ios")]
+        tauri::RunEvent::ExitRequested { api, code: None, .. } => api.prevent_exit(),
+        // Somebody opens Appano again: a place for a window, and nobody has put one in.
+        #[cfg(target_os = "ios")]
+        tauri::RunEvent::SceneRequested { .. } => if let Err(e) = window(_app) { eprintln!("no window: {e}") },
         _ => {}
     });
 }
