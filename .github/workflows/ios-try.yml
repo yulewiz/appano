@@ -23,6 +23,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+          cache-on-failure: true
       - run: command -v xcodegen || brew install xcodegen
       - run: npm ci
       - run: sh tools/ios-sim.sh release
@@ -31,8 +32,14 @@ jobs:
           cp -R src-tauri/target/ios-sim/Build/Products/release-iphonesimulator/Appano.app before/
           plutil -remove UIApplicationSceneManifest before/Appano.app/Info.plist
           codesign --force --sign - --preserve-metadata=entitlements before/Appano.app
-      - run: sh tools/ios-try.sh before/Appano.app out/before || true
-      - run: sh tools/ios-try.sh src-tauri/target/ios-sim/Build/Products/release-iphonesimulator/Appano.app out/now
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app
+          path: |
+            before
+            src-tauri/target/ios-sim/Build/Products/release-iphonesimulator/Appano.app
+      - run: sh tools/ios-try.sh out before=before/Appano.app now=src-tauri/target/ios-sim/Build/Products/release-iphonesimulator/Appano.app
+        timeout-minutes: 30
       - if: always()
         uses: actions/upload-artifact@v4
         with:
