@@ -1,5 +1,5 @@
 # Builds the iPhone app like the one for the store and starts it on a new iPhone and a new iPad with the newest systems.
-# `before` is the same program without the scene manifest, to see what it is good for.
+# `before` is the same program without the scene manifest (build 10). Both stay open on iOS 27.0 and 27.2.
 # The Macs with the newest Xcode are few: "not acquired by Runner" means none was free, start it again.
 name: iPhone try
 on:
@@ -11,7 +11,7 @@ permissions:
 jobs:
   try:
     runs-on: xcode-27
-    timeout-minutes: 80
+    timeout-minutes: 110
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -19,6 +19,9 @@ jobs:
           node-version: 24
           cache: npm
       - run: sudo xcode-select -s /Applications/Xcode_27.3.app && xcodebuild -version && xcrun simctl list runtimes
+      # The newest system is not on this Mac yet, and it is the one App Review uses.
+      - run: sudo xcodebuild -downloadPlatform iOS && xcrun simctl list runtimes
+        timeout-minutes: 30
       - run: rustup target add aarch64-apple-ios-sim
       - uses: Swatinem/rust-cache@v2
         with:
