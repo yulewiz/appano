@@ -1,11 +1,9 @@
 # Builds the iPhone app like the one for the store and starts it on a new iPhone and a new iPad with the newest systems.
-# `before` is the same program without the scene manifest (build 10). Both stay open on iOS 27.0 and 27.2.
+# `before` is the same program without the scene manifest (build 10). Both stay open on iOS 27.0, 27.2 and 27.3.
 # The Macs with the newest Xcode are few: "not acquired by Runner" means none was free, start it again.
 name: iPhone try
 on:
   workflow_dispatch:
-  push:
-    branches: [ios-scene]
 permissions:
   contents: read
 jobs:
